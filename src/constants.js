@@ -35,6 +35,7 @@ const ERROR_CATEGORY = Object.freeze({
   NAVIGATION: "NAVIGATION_ERROR",
   UPLOAD: "UPLOAD_ERROR",
   BROWSER: "BROWSER_ERROR",
+  PROFILE_CORRUPTED: "PROFILE_CORRUPTED",
   LOCK: "LOCK_ERROR",
   UNKNOWN: "UNKNOWN_ERROR",
 });
@@ -105,7 +106,7 @@ const SELECTORS = Object.freeze({
     "input[type='file'][accept*='pdf' i]",
     "input[type='file'][id*='cv' i]",
     "input[type='file'][id*='resume' i]",
-    "input[type='file']",
+    "input[type='file']:not([accept*='image' i])",
   ],
   updateResumeButton: [
     "input[value='Update resume']",

@@ -9,6 +9,7 @@
     "auth:setup": "node NaukriResumeScript.js auth-setup",
     "scheduler": "node NaukriResumeScript.js scheduler",
     "status": "node NaukriResumeScript.js status",
+    "health": "node NaukriResumeScript.js health",
     "validate:env": "node NaukriResumeScript.js validate-env",
     "test": "node --test test/*.test.js"
   },

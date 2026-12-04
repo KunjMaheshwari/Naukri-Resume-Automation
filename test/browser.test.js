@@ -11,6 +11,7 @@ const {
   launchPersistentBrowser,
   getOrCreatePage,
   hasSavedSessionProfile,
+  inspectBrowserProfile,
 } = require("../src/browser");
 
 describe("Browser initialization and persistent session profile", () => {
@@ -75,5 +76,26 @@ describe("Browser initialization and persistent session profile", () => {
     } finally {
       if (browser2) await browser2.close();
     }
+  });
+
+  it("detects corrupted browser profile and refuses to launch silently", async () => {
+    const badProfileDir = path.join(tmpDir, "corrupted-profile");
+    fs.mkdirSync(path.join(badProfileDir, "Default"), { recursive: true });
+    fs.writeFileSync(path.join(badProfileDir, "Local State"), "{not-valid-json");
+
+    const health = inspectBrowserProfile(badProfileDir);
+    assert.equal(health.initialized, true);
+    assert.equal(health.corrupted, true);
+    assert.ok(health.issues.some((i) => i.includes("Local State JSON is corrupted")));
+
+    const config = loadConfig({
+      env: { HEADLESS: "true", BROWSER_PROFILE_DIR: badProfileDir },
+      loadDotenv: false,
+    });
+
+    await assert.rejects(
+      () => launchPersistentBrowser(config, null, { headless: true }),
+      (err) => err.category === "PROFILE_CORRUPTED",
+    );
   });
 });

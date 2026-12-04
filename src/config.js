@@ -135,6 +135,7 @@ function loadConfig(options = {}) {
     },
     auth: {
       allowManualIntervention,
+      autoLoginOnExpire: parseBoolean(sourceEnv.AUTO_LOGIN_ON_EXPIRE, false),
       manualVerificationTimeoutSec: parsePositiveInt(
         sourceEnv.MANUAL_VERIFICATION_TIMEOUT_SEC,
         300,
@@ -223,6 +224,7 @@ function getSafeConfigSummary(config) {
     hasPassword: Boolean(config.credentials.password),
     headless: config.browser.headless,
     allowManualIntervention: config.auth.allowManualIntervention,
+    autoLoginOnExpire: config.auth.autoLoginOnExpire,
     resumePath: config.paths.resume,
     browserProfileDir: config.paths.browserProfileDir,
     timezone: config.scheduler.timezone,

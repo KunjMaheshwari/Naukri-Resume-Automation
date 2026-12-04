@@ -3,7 +3,7 @@
 const { RUN_RESULT } = require("./constants");
 const { loadConfig, validateConfig, getSafeConfigSummary } = require("./config");
 const { validateResumeFile } = require("./validator");
-const { hasSavedSessionProfile } = require("./browser");
+const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
 const { runAutomation } = require("./runner");
 const { AutomationScheduler } = require("./scheduler");
@@ -21,6 +21,7 @@ Commands:
   scheduler     Start the 3x daily scheduler (timezone: Asia/Kolkata)
   validate-env  Validate environment configuration and resume PDF
   status        Show session profile status, schedule, and recent execution history
+  health        Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
   help          Show this help message
 `);
 }
@@ -58,15 +59,17 @@ function handleStatus(config) {
   const history = new ExecutionHistory(config.paths.historyFile);
   const recent = history.getRecent(10);
   const hasProfile = hasSavedSessionProfile(config.paths.browserProfileDir);
+  const profileHealth = inspectBrowserProfile(config.paths.browserProfileDir);
 
   console.log("Naukri Resume Automation Status:");
   console.log(
     JSON.stringify(
       {
         persistentProfilePresent: hasProfile,
-        browserProfileDir: config.paths.browserProfileDir,
+        profileHealth,
         scheduleTimezone: config.scheduler.timezone,
         scheduleTimes: config.scheduler.times.map((t) => t.raw),
+        autoLoginOnExpire: config.auth.autoLoginOnExpire,
         recentExecutionsCount: recent.length,
         recentExecutions: recent,
       },
@@ -75,6 +78,33 @@ function handleStatus(config) {
     ),
   );
   return 0;
+}
+
+function handleHealth(config) {
+  const history = new ExecutionHistory(config.paths.historyFile);
+  const profileHealth = inspectBrowserProfile(config.paths.browserProfileDir);
+  const monitoring = history.getMonitoringStats();
+  const isHealthy =
+    profileHealth.initialized &&
+    !profileHealth.corrupted &&
+    profileHealth.hasCookiesDb &&
+    monitoring.healthy;
+
+  console.log(
+    JSON.stringify(
+      {
+        healthy: isHealthy,
+        checkedAt: new Date().toISOString(),
+        scheduleTimezone: config.scheduler.timezone,
+        scheduleTimes: config.scheduler.times.map((t) => t.raw),
+        profileHealth,
+        monitoring,
+      },
+      null,
+      2,
+    ),
+  );
+  return isHealthy ? 0 : 1;
 }
 
 async function handleAuthSetup(config) {
@@ -150,6 +180,8 @@ async function main(argv = process.argv.slice(2)) {
       return handleValidateEnv(config);
     case "status":
       return handleStatus(config);
+    case "health":
+      return handleHealth(config);
     default:
       console.error(`Unknown command: "${command}"`);
       printUsage();

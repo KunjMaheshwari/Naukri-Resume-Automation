@@ -1,8 +1,11 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const puppeteer = require("puppeteer");
+const { ERROR_CATEGORY } = require("./constants");
+const { isProcessAlive } = require("./lock");
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,8 +48,180 @@ function buildLaunchOptions(config, overrides = {}) {
   return launchOptions;
 }
 
+function inspectBrowserProfile(profileDir) {
+  const result = {
+    profileDir,
+    exists: false,
+    initialized: false,
+    corrupted: false,
+    hasCookiesDb: false,
+    hasSingletonLock: false,
+    issues: [],
+  };
+
+  if (!profileDir || !fs.existsSync(profileDir)) {
+    return result;
+  }
+
+  result.exists = true;
+
+  let entries;
+  try {
+    entries = fs.readdirSync(profileDir);
+  } catch (err) {
+    result.corrupted = true;
+    result.issues.push(`Unable to read browser profile directory: ${err.message}`);
+    return result;
+  }
+
+  const localStatePath = path.join(profileDir, "Local State");
+  const defaultDir = path.join(profileDir, "Default");
+  const prefsPath = path.join(defaultDir, "Preferences");
+  const cookiesCandidates = [
+    path.join(defaultDir, "Cookies"),
+    path.join(defaultDir, "Network", "Cookies"),
+  ];
+  const singletonLockPath = path.join(profileDir, "SingletonLock");
+
+  try {
+    fs.lstatSync(singletonLockPath);
+    result.hasSingletonLock = true;
+  } catch {
+    result.hasSingletonLock = false;
+  }
+
+  result.initialized = entries.includes("Default") || entries.includes("Local State");
+  if (!result.initialized) {
+    return result;
+  }
+
+  // Validate Local State JSON integrity
+  if (fs.existsSync(localStatePath)) {
+    try {
+      const raw = fs.readFileSync(localStatePath, "utf8");
+      if (!raw.trim()) {
+        result.corrupted = true;
+        result.issues.push("Profile Local State file is empty.");
+      } else {
+        JSON.parse(raw);
+      }
+    } catch (err) {
+      result.corrupted = true;
+      result.issues.push(`Profile Local State JSON is corrupted: ${err.message}`);
+    }
+  } else {
+    result.corrupted = true;
+    result.issues.push("Profile directory is missing Local State file.");
+  }
+
+  // Validate Default/Preferences JSON integrity if present
+  if (fs.existsSync(prefsPath)) {
+    try {
+      const raw = fs.readFileSync(prefsPath, "utf8");
+      if (!raw.trim()) {
+        result.corrupted = true;
+        result.issues.push("Profile Default/Preferences file is empty.");
+      } else {
+        JSON.parse(raw);
+      }
+    } catch (err) {
+      result.corrupted = true;
+      result.issues.push(`Profile Default/Preferences JSON is corrupted: ${err.message}`);
+    }
+  }
+
+  // Check for Chromium Cookies SQLite database
+  for (const candidate of cookiesCandidates) {
+    if (fs.existsSync(candidate)) {
+      try {
+        const st = fs.statSync(candidate);
+        if (st.isFile() && st.size > 0) {
+          result.hasCookiesDb = true;
+          break;
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  return result;
+}
+
+function cleanupStaleChromiumLock(profileDir, logger) {
+  const lockPath = path.join(profileDir, "SingletonLock");
+  let target;
+  try {
+    target = fs.readlinkSync(lockPath);
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "EINVAL") {
+      return { hadLock: false, cleared: false };
+    }
+    return { hadLock: true, cleared: false, reason: err.message };
+  }
+
+  const lastDash = target.lastIndexOf("-");
+  if (lastDash === -1) {
+    return { hadLock: true, cleared: false, reason: `Unrecognized SingletonLock target: ${target}` };
+  }
+
+  const lockHost = target.slice(0, lastDash);
+  const lockPid = Number.parseInt(target.slice(lastDash + 1), 10);
+  const currentHost = os.hostname();
+
+  if (lockHost === currentHost && Number.isInteger(lockPid) && !isProcessAlive(lockPid)) {
+    for (const file of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      try {
+        fs.unlinkSync(path.join(profileDir, file));
+      } catch (err) {
+        if (err.code !== "ENOENT") {
+          logger?.warn("Failed to remove stale Chromium lock artifact", { file, error: err.message });
+        }
+      }
+    }
+    logger?.warn("Cleared stale Chromium SingletonLock from dead process", {
+      profileDir,
+      deadPid: lockPid,
+      host: lockHost,
+    });
+    return { hadLock: true, cleared: true, deadPid: lockPid };
+  }
+
+  return {
+    hadLock: true,
+    cleared: false,
+    activePid: lockPid,
+    host: lockHost,
+    reason: `Profile is actively locked by Chromium process (host=${lockHost}, pid=${lockPid})`,
+  };
+}
+
 async function launchPersistentBrowser(config, logger, overrides = {}) {
   const launchOptions = buildLaunchOptions(config, overrides);
+  if (launchOptions.userDataDir) {
+    const lockCheck = cleanupStaleChromiumLock(launchOptions.userDataDir, logger);
+    if (lockCheck.hadLock && !lockCheck.cleared) {
+      const err = new Error(lockCheck.reason || "Browser profile is currently locked by another Chromium process.");
+      err.category = ERROR_CATEGORY.LOCK;
+      throw err;
+    }
+
+    const profileHealth = inspectBrowserProfile(launchOptions.userDataDir);
+    if (profileHealth.corrupted) {
+      const err = new Error(
+        `Browser profile appears corrupted (${profileHealth.issues.join("; ")}). Refusing to silently create a fresh profile; inspect or back up ${launchOptions.userDataDir} before re-running auth:setup.`,
+      );
+      err.category = ERROR_CATEGORY.PROFILE_CORRUPTED;
+      throw err;
+    }
+    logger?.info("Browser profile integrity verified", {
+      profileDir: launchOptions.userDataDir,
+      initialized: profileHealth.initialized,
+      hasCookiesDb: profileHealth.hasCookiesDb,
+      hasSingletonLock: profileHealth.hasSingletonLock,
+    });
+  }
+
   logger?.info("Launching browser with persistent profile", {
     headless: launchOptions.headless,
     profileDir: launchOptions.userDataDir,
@@ -190,4 +365,6 @@ module.exports = {
   findFirstSelector,
   waitForAnySelector,
   hasSavedSessionProfile,
+  inspectBrowserProfile,
+  cleanupStaleChromiumLock,
 };

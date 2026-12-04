@@ -229,7 +229,7 @@ async function runAutomation(config, options = {}) {
     return summary;
   } catch (err) {
     const category =
-      err instanceof AutomationError
+      err instanceof AutomationError || (err && err.category)
         ? err.category
         : summary.browserStatus === "NOT_STARTED"
           ? ERROR_CATEGORY.BROWSER

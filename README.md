@@ -92,6 +92,7 @@ Edit `.env` in the project root (never commit `.env` to Git):
 | `BROWSER_PROFILE_DIR` | No | `browser-profile` | Local persistent Chromium profile directory |
 | `CHROME_EXECUTABLE_PATH` | No | *(bundled)* | Optional custom Chrome/Chromium binary path |
 | `ALLOW_MANUAL_INTERVENTION` | No | `true` (when non-headless) | Pause and allow manual OTP/CAPTCHA verification |
+| `AUTO_LOGIN_ON_EXPIRE` | No | `false` | Keep `false` to rely strictly on persistent session reuse without repeated credential logins |
 | `MANUAL_VERIFICATION_TIMEOUT_SEC` | No | `300` | Seconds to wait for manual verification before timing out |
 | `SCHEDULE_TIMEZONE` | No | `Asia/Kolkata` | IANA timezone for scheduled runs |
 | `SCHEDULE_TIMES` | No | `07:00,12:00,18:00` | Comma-separated 24-hour `HH:MM` daily execution times |
@@ -123,6 +124,8 @@ What happens:
 ---
 
 ## Session Persistence Mechanism
+
+For a full technical breakdown of Naukri's cookie/token lifecycle, API availability, and unattended boundaries, see [docs/AUTHENTICATION_ARCHITECTURE.md](docs/AUTHENTICATION_ARCHITECTURE.md).
 
 - Chromium is launched with `userDataDir` pointing to `BROWSER_PROFILE_DIR` (`browser-profile/` by default).
 - On every subsequent run, the automation navigates directly to `https://www.naukri.com/mnjuser/profile` **first** to check if the session is still valid.
@@ -250,6 +253,7 @@ The test suite covers:
 | `auth:setup` | `node NaukriResumeScript.js auth-setup` | Interactive initial login & session persistence |
 | `scheduler` | `node NaukriResumeScript.js scheduler` | Start 3x daily `Asia/Kolkata` scheduler |
 | `status` | `node NaukriResumeScript.js status` | View session profile status & execution history |
+| `health` | `node NaukriResumeScript.js health` | Output JSON health & monitoring summary (exit 0/1) |
 | `validate:env` | `node NaukriResumeScript.js validate-env` | Validate environment config and resume PDF |
 | `test` | `node --test test/*.test.js` | Run automated test suite |
 

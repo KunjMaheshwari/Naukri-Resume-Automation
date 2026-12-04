@@ -144,4 +144,38 @@ describe("Authentication state classification", () => {
     assert.equal(res.reusedSession, true);
     assert.deepEqual(visitedUrls, ["https://www.naukri.com/mnjuser/profile"]);
   });
+
+  it("never submits credentials when AUTO_LOGIN_ON_EXPIRE is false (default)", async () => {
+    const visitedUrls = [];
+    const mockPage = {
+      goto: async (url) => {
+        visitedUrls.push(url);
+      },
+      url: () => "https://www.naukri.com/nlogin/login",
+      title: async () => "Jobseeker's Login",
+      $: async (sel) => (sel.includes("password") ? { evaluate: async () => true } : null),
+      evaluate: async () => ({
+        bodyText: "Login to Naukri",
+        hasCaptchaElement: false,
+        hasOtpInput: false,
+        hasPasswordInput: true,
+        hasLoginButton: false,
+        hasAuthenticatedIndicator: false,
+      }),
+    };
+
+    const config = loadConfig({
+      env: {
+        HEADLESS: "true",
+        NAUKRI_USERNAME: "user@example.com",
+        NAUKRI_PASSWORD: "secret-password",
+      },
+      loadDotenv: false,
+    });
+    const res = await ensureAuthenticated(mockPage, config, null);
+    assert.equal(res.status, AUTH_STATUS.SESSION_EXPIRED);
+    assert.equal(res.reusedSession, false);
+    assert.match(res.reason, /AUTO_LOGIN_ON_EXPIRE=false/);
+    assert.deepEqual(visitedUrls, ["https://www.naukri.com/mnjuser/profile"]);
+  });
 });

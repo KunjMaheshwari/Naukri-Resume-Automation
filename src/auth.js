@@ -285,7 +285,34 @@ async function checkExistingSession(page, config, logger) {
   ];
   await waitForAnySelector(page, settleSelectors, Math.min(15000, config.timeouts.selectorMs));
 
-  const state = await detectAuthState(page);
+  let state = await detectAuthState(page);
+
+  // If SPA hydration or refresh-token exchange is still in flight, allow brief settling
+  if (state.status === AUTH_STATUS.UNKNOWN) {
+    const settleDeadline = Date.now() + 5000;
+    while (Date.now() < settleDeadline && state.status === AUTH_STATUS.UNKNOWN) {
+      await delay(500);
+      state = await detectAuthState(page);
+    }
+  }
+
+  // Log safe non-secret cookie presence metadata for diagnostics
+  if (typeof page.cookies === "function") {
+    try {
+      const cookies = await page.cookies("https://www.naukri.com");
+      const names = new Set(cookies.map((c) => c.name));
+      logger?.debug("Naukri session cookie metadata", {
+        totalCookies: cookies.length,
+        persistentCookies: cookies.filter((c) => !c.session).length,
+        hasRefreshToken: names.has("nauk_rt"),
+        hasAccessToken: names.has("nauk_at"),
+        hasSessionId: names.has("nauk_sid"),
+      });
+    } catch {
+      // Ignore if mocked page does not support cookies()
+    }
+  }
+
   logger?.info("Session check completed", {
     authStatus: state.status,
     reason: state.reason,
@@ -460,19 +487,22 @@ async function ensureAuthenticated(page, config, logger, options = {}) {
     };
   }
 
-  // Step 2: Handle manual-only setup or missing credentials
+  // Step 2: Handle manual-only setup, session-only mode, or missing credentials
   let authState = sessionState;
   const hasCredentials = Boolean(config.credentials.username && config.credentials.password);
+  const allowAutoLogin = Boolean(config.auth.autoLoginOnExpire);
 
-  if (manualOnly || !hasCredentials) {
+  if (manualOnly || !hasCredentials || !allowAutoLogin) {
     if (!canPauseForUser) {
+      const hint =
+        !manualOnly && hasCredentials && !allowAutoLogin
+          ? " Automatic credential login is disabled (AUTO_LOGIN_ON_EXPIRE=false) to avoid triggering OTP/lockouts. Run `npm run auth:setup` to refresh the persistent session."
+          : " Run `npm run auth:setup` interactively to establish a persistent session.";
       return {
         ...authState,
         reusedSession: false,
         manualInterventionUsed: false,
-        reason:
-          authState.reason +
-          " Run `npm run auth:setup` interactively to establish a persistent session.",
+        reason: authState.reason + hint,
       };
     }
 
