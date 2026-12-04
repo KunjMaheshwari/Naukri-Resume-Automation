@@ -74,9 +74,17 @@ describe("Runner orchestration, error handling, and history", () => {
     assert.equal(browserClosed, true);
     assert.equal(fs.existsSync(config.paths.lockFile), false);
 
-    const history = new ExecutionHistory(config.paths.historyFile).readAll();
+    const historyObj = new ExecutionHistory(config.paths.historyFile);
+    const history = historyObj.readAll();
     assert.equal(history.length, 1);
     assert.equal(history[0].result, RUN_RESULT.SUCCESS);
+
+    const stats = historyObj.getMonitoringStats();
+    assert.equal(stats.totalUploadRuns, 1);
+    assert.equal(stats.successCount, 1);
+    assert.equal(stats.successRatePercent, 100);
+    assert.equal(stats.consecutiveFailures, 0);
+    assert.equal(stats.healthy, true);
   });
 
   it("returns NEEDS_MANUAL_AUTH and captures screenshot when email OTP is required", async () => {

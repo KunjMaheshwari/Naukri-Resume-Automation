@@ -10,6 +10,7 @@
     "scheduler": "node NaukriResumeScript.js scheduler",
     "status": "node NaukriResumeScript.js status",
     "health": "node NaukriResumeScript.js health",
+    "notify:test": "node NaukriResumeScript.js notify-test",
     "validate:env": "node NaukriResumeScript.js validate-env",
     "test": "node --test test/*.test.js"
   },

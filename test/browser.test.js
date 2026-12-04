@@ -12,6 +12,7 @@ const {
   getOrCreatePage,
   hasSavedSessionProfile,
   inspectBrowserProfile,
+  cleanupStaleChromiumLock,
 } = require("../src/browser");
 
 describe("Browser initialization and persistent session profile", () => {
@@ -97,5 +98,25 @@ describe("Browser initialization and persistent session profile", () => {
       () => launchPersistentBrowser(config, null, { headless: true }),
       (err) => err.category === "PROFILE_CORRUPTED",
     );
+  });
+
+  it("clears stale SingletonLock from dead PID but never clears active PID lock", () => {
+    const staleDir = path.join(tmpDir, "stale-singleton");
+    fs.mkdirSync(staleDir, { recursive: true });
+    const lockPath = path.join(staleDir, "SingletonLock");
+    fs.symlinkSync(`${os.hostname()}-99999999`, lockPath);
+
+    const staleRes = cleanupStaleChromiumLock(staleDir, null);
+    assert.equal(staleRes.hadLock, true);
+    assert.equal(staleRes.cleared, true);
+    assert.equal(fs.existsSync(lockPath), false);
+
+    // Active PID lock must NOT be cleared
+    fs.symlinkSync(`${os.hostname()}-${process.pid}`, lockPath);
+    const activeRes = cleanupStaleChromiumLock(staleDir, null);
+    assert.equal(activeRes.hadLock, true);
+    assert.equal(activeRes.cleared, false);
+    assert.equal(activeRes.activePid, process.pid);
+    fs.unlinkSync(lockPath);
   });
 });

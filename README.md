@@ -23,7 +23,8 @@ The application is structured into focused, testable modules:
 │   ├── auth.js                  # Session reuse, auth state classifier, manual OTP/CAPTCHA pause
 │   ├── uploader.js              # Profile navigation, resume upload, and strict DOM/HTTP verification
 │   ├── runner.js                # Single-run orchestrator (validation, lock, browser, history)
-│   └── scheduler.js             # 3x daily Asia/Kolkata cron scheduler with smart retry policy
+│   ├── scheduler.js             # 3x daily Asia/Kolkata cron scheduler with smart retry policy
+│   └── notifier.js              # Telegram Bot API notifications with deduplication & redaction
 ├── test/                        # Automated unit and integration tests (node:test)
 ├── utils/
 │   └── Kunj_Maheshwari.pdf      # Default resume PDF
@@ -102,6 +103,11 @@ Edit `.env` in the project root (never commit `.env` to Git):
 | `SELECTOR_TIMEOUT_MS` | No | `20000` | Element wait timeout in milliseconds |
 | `UPLOAD_VERIFY_TIMEOUT_MS` | No | `30000` | Upload completion verification timeout in milliseconds |
 | `LOG_LEVEL` | No | `info` | Logging verbosity (`debug`, `info`, `warn`, `error`) |
+| `NOTIFICATIONS_ENABLED` | No | `false` (or `true` if Telegram vars set) | Enable Telegram Bot API notifications |
+| `TELEGRAM_BOT_TOKEN` | If enabled | *(empty)* | Bot token from `@BotFather` |
+| `TELEGRAM_CHAT_ID` | If enabled | *(empty)* | Your Telegram chat/user ID |
+| `NOTIFICATION_TIMEOUT_MS` | No | `10000` | HTTP timeout for Telegram API calls (ms) |
+| `NOTIFICATION_AUTH_COOLDOWN_MIN` | No | `360` | Cooldown (minutes) to suppress duplicate identical auth-expired/OTP alerts |
 
 *\*Credentials are optional if you authenticate via `npm run auth:setup` and rely on the persistent browser session.*
 
@@ -189,6 +195,40 @@ pm2 save
 
 ---
 
+## Telegram Notifications & Monitoring
+
+Built-in zero-dependency notifications using Node's native `fetch` and the Telegram Bot API.
+
+### Setup
+
+1. Open Telegram and message `@BotFather` to create a bot (`/newbot`) and copy the bot token.
+2. Start a chat with your new bot, then retrieve your numeric chat ID (for example via `@userinfobot` or `https://api.telegram.org/bot<TOKEN>/getUpdates`).
+3. Add these variables to `.env`:
+
+```env
+NOTIFICATIONS_ENABLED=true
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
+NOTIFICATION_TIMEOUT_MS=10000
+NOTIFICATION_AUTH_COOLDOWN_MIN=360
+```
+
+4. Send a test notification:
+
+```bash
+npm run notify:test
+```
+
+### Notification Behavior & Safety
+
+- **Triggers:** Sent after every execution (success, upload failure, lock skip), immediately when authentication expires (`SESSION_EXPIRED`) or Naukri requests additional verification (`EMAIL_VERIFICATION_REQUIRED`, `CAPTCHA_REQUIRED`, `ACCOUNT_RESTRICTED`), and on unexpected scheduler failures.
+- **Included Fields:** Execution time (`Asia/Kolkata`), execution ID, trigger, result, auth status, upload verification status, duration, and latest health summary (success rate and consecutive failures).
+- **Duplicate Prevention:** Tracks notified `executionId`s in `data/notification-state.json` (never notifies the same execution twice), suppresses repeated identical unresolved auth-expiry alerts within `NOTIFICATION_AUTH_COOLDOWN_MIN` (auto-resetting after a successful run), and avoids intermediate retry spam in the scheduler.
+- **Failure Isolation:** All Telegram API calls are timeout-bounded and isolated; notification failures are logged as warnings and never cause a resume upload run to fail.
+- **Privacy & Secret Protection:** Passwords, usernames, `TELEGRAM_BOT_TOKEN`, cookies, OTP codes, and local filesystem paths are automatically redacted before any message is sent.
+
+---
+
 ## Common Authentication Errors
 
 The authentication state classifier distinguishes every state explicitly:
@@ -254,6 +294,7 @@ The test suite covers:
 | `scheduler` | `node NaukriResumeScript.js scheduler` | Start 3x daily `Asia/Kolkata` scheduler |
 | `status` | `node NaukriResumeScript.js status` | View session profile status & execution history |
 | `health` | `node NaukriResumeScript.js health` | Output JSON health & monitoring summary (exit 0/1) |
+| `notify:test` | `node NaukriResumeScript.js notify-test` | Send a test Telegram notification to verify config |
 | `validate:env` | `node NaukriResumeScript.js validate-env` | Validate environment config and resume PDF |
 | `test` | `node --test test/*.test.js` | Run automated test suite |
 

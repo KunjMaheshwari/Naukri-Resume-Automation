@@ -7,6 +7,8 @@ const {
   RECOVERABLE_ERROR_CATEGORIES,
 } = require("./constants");
 const { Logger } = require("./logger");
+const { ExecutionHistory } = require("./history");
+const { NotificationService } = require("./notifier");
 const { runAutomation } = require("./runner");
 const { delay } = require("./browser");
 
@@ -39,9 +41,12 @@ class AutomationScheduler {
         executionId: "scheduler",
         logsDir: config.paths.logsDir,
         level: config.logging.level,
-        secrets: [config.credentials.password],
+        secrets: [config.credentials.password, config.notifications?.telegramBotToken],
         silentConsole: Boolean(options.silentConsole),
       });
+    this.history = options.history || new ExecutionHistory(config.paths.historyFile);
+    this.notifier =
+      options.notifier || new NotificationService(config, { logger: this.logger });
 
     this.tasks = [];
     this.running = false;
@@ -84,6 +89,7 @@ class AutomationScheduler {
 
         lastSummary = await this.runFn(this.config, {
           trigger: attempt === 1 ? trigger : `${trigger}_retry_${attempt - 1}`,
+          notify: false,
         });
 
         if (lastSummary.result === RUN_RESULT.SUCCESS) {
@@ -91,6 +97,7 @@ class AutomationScheduler {
             executionId: lastSummary.executionId,
             attempt,
           });
+          await this.notifier.notifyExecution(lastSummary, this.history.getMonitoringStats());
           return lastSummary;
         }
 
@@ -101,6 +108,7 @@ class AutomationScheduler {
             authStatus: lastSummary.authStatus,
             errorCategory: lastSummary.errorCategory,
           });
+          await this.notifier.notifyExecution(lastSummary, this.history.getMonitoringStats());
           return lastSummary;
         }
 
@@ -117,6 +125,9 @@ class AutomationScheduler {
         }
       }
 
+      if (lastSummary) {
+        await this.notifier.notifyExecution(lastSummary, this.history.getMonitoringStats());
+      }
       return lastSummary;
     };
 
@@ -138,11 +149,16 @@ class AutomationScheduler {
       const task = this.cronModule.schedule(
         slot.cron,
         () => {
-          this.executeWithRetry(`scheduled_${slot.raw}`).catch((err) => {
+          this.executeWithRetry(`scheduled_${slot.raw}`).catch(async (err) => {
             this.logger.error("Unhandled error in scheduled task", {
               slot: slot.raw,
               error: err.message,
             });
+            await this.notifier.notifySchedulerFailure(
+              err,
+              { slot: slot.raw },
+              this.history.getMonitoringStats(),
+            );
           });
         },
         {
