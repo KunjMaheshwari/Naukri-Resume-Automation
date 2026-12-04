@@ -128,4 +128,59 @@ describe("Runner orchestration, error handling, and history", () => {
       existingLock.release();
     }
   });
+
+  it("separates auth_setup, scheduled, and manual metrics and ignores pre-setup failures in operational health", () => {
+    const historyFile = path.join(tmpDir, "metrics-separation.jsonl");
+    const history = new ExecutionHistory(historyFile);
+
+    // Pre-setup failure (before auth_setup)
+    history.record({
+      executionId: "pre_1",
+      trigger: "manual",
+      startedAt: "2026-12-04T18:00:00.000Z",
+      result: RUN_RESULT.NEEDS_MANUAL_AUTH,
+      authStatus: AUTH_STATUS.SESSION_EXPIRED,
+    });
+    // Initial auth_setup succeeds
+    history.record({
+      executionId: "setup_1",
+      trigger: "auth_setup",
+      startedAt: "2026-12-04T18:05:00.000Z",
+      result: RUN_RESULT.SUCCESS,
+      authStatus: AUTH_STATUS.AUTHENTICATED,
+    });
+    // Two scheduled successes + one manual success
+    history.record({
+      executionId: "sched_1",
+      trigger: "scheduled_07:00",
+      startedAt: "2026-12-05T01:30:00.000Z",
+      result: RUN_RESULT.SUCCESS,
+      authStatus: AUTH_STATUS.AUTHENTICATED,
+    });
+    history.record({
+      executionId: "sched_2",
+      trigger: "scheduled_12:00",
+      startedAt: "2026-12-05T06:30:00.000Z",
+      result: RUN_RESULT.SUCCESS,
+      authStatus: AUTH_STATUS.AUTHENTICATED,
+    });
+    history.record({
+      executionId: "man_1",
+      trigger: "manual",
+      startedAt: "2026-12-05T07:00:00.000Z",
+      result: RUN_RESULT.SUCCESS,
+      authStatus: AUTH_STATUS.AUTHENTICATED,
+    });
+
+    const stats = history.getMonitoringStats();
+    assert.equal(stats.healthy, true);
+    assert.equal(stats.successRatePercent, 100);
+    assert.equal(stats.scheduledSuccessRatePercent, 100);
+    assert.equal(stats.breakdown.operationalUploads.total, 3);
+    assert.equal(stats.breakdown.scheduled.total, 2);
+    assert.equal(stats.breakdown.manual.total, 1);
+    assert.equal(stats.breakdown.authSetup.total, 1);
+    assert.equal(stats.breakdown.lifetimeUploads.total, 4);
+    assert.equal(stats.breakdown.lifetimeUploads.needsManualAuthCount, 1);
+  });
 });

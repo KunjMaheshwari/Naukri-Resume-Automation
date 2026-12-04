@@ -25,6 +25,11 @@
   "dependencies": {
     "dotenv": "^16.4.7",
     "node-cron": "^3.0.3",
-    "puppeteer": "^24.4.0"
+    "puppeteer": "24.4.0"
+  },
+  "overrides": {
+    "ip-address": "^10.7.4",
+    "js-yaml": "^4.3.2",
+    "ws": "^8.22.3"
   }
 }

@@ -179,13 +179,20 @@ Scheduler guarantees:
 - **No auth retry loops:** Immediately stops retrying if `EMAIL_VERIFICATION_REQUIRED`, `CAPTCHA_REQUIRED`, `INVALID_CREDENTIALS`, `ACCOUNT_RESTRICTED`, or `SESSION_EXPIRED` occurs.
 - **Execution history:** Every run is logged to `data/execution-history.jsonl` with execution ID, timestamps, auth status, upload verification status, duration, and error details.
 
-For keeping the scheduler running across terminal sessions on macOS/Linux, you can run it under `pm2`, `launchd`, or `systemd`:
+For keeping the scheduler running across terminal sessions and reboots on macOS, a ready-to-use `launchd` user LaunchAgent template is provided at `deploy/com.kunj.naukri-resume-automation.plist.example` (not installed or activated by default):
 
 ```bash
-# Example with pm2
-pm2 start "npm run scheduler" --name naukri-resume-scheduler
-pm2 save
+# Review paths in deploy/com.kunj.naukri-resume-automation.plist.example first, then:
+cp deploy/com.kunj.naukri-resume-automation.plist.example \
+   ~/Library/LaunchAgents/com.kunj.naukri-resume-automation.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.kunj.naukri-resume-automation.plist
+
+# Check service status or unload:
+launchctl print gui/$(id -u)/com.kunj.naukri-resume-automation
+launchctl bootout gui/$(id -u)/com.kunj.naukri-resume-automation
 ```
+
+Using a per-user LaunchAgent (rather than a root LaunchDaemon) ensures Chromium runs under your macOS account with secure access to your local Keychain for `browser-profile/` cookie decryption, auto-starts at login/reboot, restarts on unexpected crashes, and prevents duplicate scheduler instances.
 
 ---
 
