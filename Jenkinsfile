@@ -1,13 +1,9 @@
 pipeline {
     agent any
 
-    // Production 3x daily IST triggers will be enabled after the first manual build succeeds:
-    // triggers {
-    //     cron('''TZ=Asia/Kolkata
-    // 0 7 * * *
-    // 0 12 * * *
-    // 0 18 * * *''')
-    // }
+    triggers {
+        cron('TZ=Asia/Kolkata\n0 7,12,18 * * *')
+    }
 
     options {
         disableConcurrentBuilds()
