@@ -1,0 +1,185 @@
+name: Naukri Resume Update
+
+run-name: Naukri resume update | ${{ github.event_name }} | ${{ github.ref_name }}
+
+on:
+  # Three daily executions in IST (Asia/Kolkata = UTC+05:30):
+  #   07:00 AM IST -> 01:30 UTC (30 1 * * *)
+  #   12:00 PM IST -> 06:30 UTC (30 6 * * *)
+  #   06:00 PM IST -> 12:30 UTC (30 12 * * *)
+  schedule:
+    - cron: "30 1 * * *"
+    - cron: "30 6 * * *"
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: naukri-resume-update
+  cancel-in-progress: false
+
+jobs:
+  update-resume:
+    name: Update Naukri resume
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NODE_VERSION: "24"
+      CI: "true"
+      HEADLESS: "true"
+      ALLOW_MANUAL_INTERVENTION: "false"
+      AUTO_LOGIN_ON_EXPIRE: "false"
+      TZ: "Asia/Kolkata"
+      PUPPETEER_CACHE_DIR: ${{ github.workspace }}/.cache/puppeteer
+      NAUKRI_SESSION_DATA_B64: ${{ secrets.NAUKRI_SESSION_DATA_B64 }}
+      NAUKRI_USERNAME: ${{ secrets.NAUKRI_USERNAME }}
+      NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Verify resume PDF exists
+        run: |
+          set -euo pipefail
+          if [[ ! -f "utils/Kunj_Maheshwari.pdf" ]]; then
+            echo "::error title=Missing resume::utils/Kunj_Maheshwari.pdf not found in repository."
+            exit 1
+          fi
+          echo "Resume PDF verified: utils/Kunj_Maheshwari.pdf"
+
+      - name: Verify authentication secret is configured
+        run: |
+          set -euo pipefail
+          if [[ -z "${NAUKRI_SESSION_DATA_B64:-}" ]]; then
+            echo "::warning title=Session secret missing::NAUKRI_SESSION_DATA_B64 is not configured. Export your authenticated local session with 'npm run session:export' and save it as a GitHub Actions secret."
+          else
+            echo "Encrypted NAUKRI_SESSION_DATA_B64 secret is present."
+          fi
+
+      - name: Cache Puppeteer Chromium binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PUPPETEER_CACHE_DIR }}
+          key: puppeteer-chrome-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            puppeteer-chrome-${{ runner.os }}-
+
+      - name: Install Linux runtime libraries for Chromium
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates \
+            fonts-liberation \
+            libasound2t64 \
+            libatk-bridge2.0-0 \
+            libatk1.0-0 \
+            libc6 \
+            libcairo2 \
+            libcups2 \
+            libdbus-1-3 \
+            libdrm2 \
+            libexpat1 \
+            libfontconfig1 \
+            libgbm1 \
+            libgcc-s1 \
+            libglib2.0-0 \
+            libgtk-3-0 \
+            libnspr4 \
+            libnss3 \
+            libpango-1.0-0 \
+            libpangocairo-1.0-0 \
+            libstdc++6 \
+            libx11-6 \
+            libx11-xcb1 \
+            libxcb1 \
+            libxcomposite1 \
+            libxcursor1 \
+            libxdamage1 \
+            libxext6 \
+            libxfixes3 \
+            libxi6 \
+            libxrandr2 \
+            libxrender1 \
+            libxss1 \
+            libxtst6 \
+            lsb-release \
+            wget \
+            xdg-utils
+
+      - name: Install Node.js dependencies
+        run: |
+          set -euo pipefail
+          npm ci
+
+      - name: Ensure compatible Chromium browser is installed
+        run: |
+          set -euo pipefail
+          npx puppeteer browsers install chrome
+
+      - name: Restore execution history cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/execution-history.jsonl
+          key: naukri-history-${{ github.run_id }}
+          restore-keys: |
+            naukri-history-
+
+      - name: Validate configuration and resume PDF
+        run: |
+          set -euo pipefail
+          npm run validate:env
+
+      - name: Execute Naukri resume update
+        id: upload
+        run: |
+          set -euo pipefail
+          npm run upload:resume
+
+      - name: Report health status
+        if: always()
+        continue-on-error: true
+        run: |
+          npm run health
+
+      - name: Save execution history cache (sanitized JSONL only)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/execution-history.jsonl
+          key: naukri-history-${{ github.run_id }}
+
+      - name: Write workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Naukri Resume Update"
+            echo ""
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Branch: \`${{ github.ref_name }}\`"
+            echo "- Upload step outcome: \`${{ steps.upload.outcome }}\`"
+            echo "- Completed at (IST): \`$(TZ=Asia/Kolkata date +"%Y-%m-%d %H:%M:%S IST")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: naukri-resume-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/**
+            screenshots/**
+            data/execution-history.jsonl
+          if-no-files-found: ignore
+          retention-days: 14

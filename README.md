@@ -10,15 +10,18 @@ The application is structured into focused, testable modules:
 
 ```text
 .
-├── Jenkinsfile                  # Declarative Jenkins pipeline (primary 3x daily IST scheduler)
+├── .github/workflows/
+│   └── naukri-resume-update.yml # Primary 3x daily IST GitHub Actions workflow
+├── Jenkinsfile                  # Retained for optional manual local Jenkins builds (cron disabled)
 ├── NaukriResumeScript.js        # CLI entry point (backward-compatible)
 ├── src/
-│   ├── cli.js                   # Commands: run, auth-setup, validate-env, status, health
+│   ├── cli.js                   # Commands: run, auth-setup, session-export, validate-env, status, health
 │   ├── config.js                # .env loading, defaults, and startup validation
 │   ├── constants.js             # Auth statuses, error categories, URLs, robust selectors
 │   ├── logger.js                # Structured JSONL + console logging with secret redaction
 │   ├── lock.js                  # Atomic file lock with stale-PID cleanup (prevents overlaps)
 │   ├── history.js               # Persistent execution history (data/execution-history.jsonl)
+│   ├── session.js               # Encrypted session cookie export & CI hydration
 │   ├── validator.js             # Resume PDF validation (existence, .pdf, %PDF- header, size)
 │   ├── browser.js               # Persistent Chromium launcher, dialog handling, screenshots
 │   ├── auth.js                  # Session reuse, auth state classifier, manual OTP/CAPTCHA pause
@@ -85,8 +88,9 @@ Edit `.env` in the project root (never commit `.env` to Git):
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `NAUKRI_USERNAME` | Optional* | *(empty)* | Naukri email/username (used only if persistent session expires) |
-| `NAUKRI_PASSWORD` | Optional* | *(empty)* | Naukri password (used only if persistent session expires) |
+| `NAUKRI_USERNAME` | Optional* | *(empty)* | Naukri email/username (used only if `AUTO_LOGIN_ON_EXPIRE=true`) |
+| `NAUKRI_PASSWORD` | Optional* | *(empty)* | Naukri password (used only if `AUTO_LOGIN_ON_EXPIRE=true`) |
+| `NAUKRI_SESSION_DATA_B64` | Required for CI | *(empty)* | Base64-encoded Naukri session cookies exported via `npm run session:export` (stored as GitHub Actions encrypted secret) |
 | `RESUME_PATH` | No | `utils/Kunj_Maheshwari.pdf` | Path to your PDF resume |
 | `HEADLESS` | No | `true` | `true` for background runs, `false` for visible browser |
 | `BROWSER_PROFILE_DIR` | No | `browser-profile` | Local persistent Chromium profile directory |
@@ -158,7 +162,52 @@ npm run status
 
 ---
 
-## Jenkins Integration (Primary 3x Daily IST Scheduler)
+## GitHub Actions Automation (Primary 3x Daily IST Cloud Scheduler)
+
+GitHub Actions (`.github/workflows/naukri-resume-update.yml`) is the single automatic scheduler so resume updates run reliably even when your MacBook is shut down. The local `Jenkinsfile` cron trigger is disabled to prevent duplicate uploads.
+
+### Schedule (UTC -> Asia/Kolkata)
+
+| IST Time | UTC Cron Expression |
+|---|---|
+| `07:00 AM IST` | `30 1 * * *` |
+| `12:00 PM IST` | `30 6 * * *` |
+| `06:00 PM IST` | `30 12 * * *` |
+
+Manual execution is also supported via **Actions -> Naukri Resume Update -> Run workflow** (`workflow_dispatch`).
+
+### Setup & Session Secret Sync
+
+1. Authenticate once locally to create your persistent browser session:
+   ```bash
+   npm run auth:setup
+   ```
+2. Export the authenticated Naukri cookies as a base64 payload and store them in GitHub Actions encrypted secret `NAUKRI_SESSION_DATA_B64` (never commit the output):
+   ```bash
+   npm run session:export | gh secret set NAUKRI_SESSION_DATA_B64
+   ```
+3. Run a controlled manual workflow dispatch in GitHub Actions to verify cloud execution.
+
+### Cloud Safety & Persistence Guarantees
+
+- **No committed secrets or profiles:** `browser-profile/` is never committed, cached, or uploaded as an artifact.
+- **Per-run session validation:** Every run hydrates `NAUKRI_SESSION_DATA_B64` into an isolated Chromium context and validates the session live against Naukri before attempting upload.
+- **No security bypasses:** If Naukri requires OTP, CAPTCHA, or re-authentication from cloud IPs, the run stops safely with `NEEDS_MANUAL_AUTH` and uploads sanitized failure diagnostics (`logs/**`, `screenshots/**`, `data/execution-history.jsonl`).
+- **Execution history retention:** Only sanitized `data/execution-history.jsonl` is persisted across ephemeral runs via `actions/cache/restore` and `actions/cache/save`.
+- **Concurrency control:** `concurrency: { group: naukri-resume-update, cancel-in-progress: false }` prevents overlapping runs.
+
+### Manual Recovery Procedure (If Cloud Session Expires)
+
+1. Run `npm run auth:setup` locally and complete login / OTP in the visible browser window.
+2. Refresh the GitHub Actions secret:
+   ```bash
+   npm run session:export | gh secret set NAUKRI_SESSION_DATA_B64
+   ```
+3. Trigger a manual run via **Actions -> Naukri Resume Update -> Run workflow** to confirm recovery.
+
+---
+
+## Local Jenkins (Optional Manual Use Only)
 
 Jenkins is the primary scheduler and execution manager for unattended 3x daily resume updates (`07:00`, `12:00`, and `18:00` `Asia/Kolkata`). Both `node-cron` and GitHub Actions scheduled triggers have been removed so there are never conflicting schedulers.
 
@@ -270,6 +319,7 @@ The test suite covers:
 | `upload:resume` | `node NaukriResumeScript.js run` | Run resume update once |
 | `start` | `npm run upload:resume` | Alias for single run |
 | `auth:setup` | `node NaukriResumeScript.js auth-setup` | Interactive initial login & session persistence |
+| `session:export` | `node NaukriResumeScript.js session-export` | Export authenticated Naukri cookies as base64 for GitHub Secret |
 | `status` | `node NaukriResumeScript.js status` | View session profile status & execution history |
 | `health` | `node NaukriResumeScript.js health` | Output JSON health & monitoring summary (exit 0/1) |
 | `validate:env` | `node NaukriResumeScript.js validate-env` | Validate environment config and resume PDF |

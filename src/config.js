@@ -136,6 +136,7 @@ function loadConfig(options = {}) {
     auth: {
       allowManualIntervention,
       autoLoginOnExpire: parseBoolean(sourceEnv.AUTO_LOGIN_ON_EXPIRE, false),
+      sessionDataBase64: (sourceEnv.NAUKRI_SESSION_DATA_B64 || "").trim(),
       manualVerificationTimeoutSec: parsePositiveInt(
         sourceEnv.MANUAL_VERIFICATION_TIMEOUT_SEC,
         300,
@@ -181,7 +182,10 @@ function validateConfig(config, options = {}) {
     if (!config.credentials.password) {
       errors.push("NAUKRI_PASSWORD is required but not set.");
     }
-  } else if (!config.credentials.username || !config.credentials.password) {
+  } else if (
+    !config.auth.sessionDataBase64 &&
+    (!config.credentials.username || !config.credentials.password)
+  ) {
     warnings.push(
       "NAUKRI_USERNAME or NAUKRI_PASSWORD is not set; relying on persistent browser session or manual login.",
     );
@@ -225,6 +229,7 @@ function getSafeConfigSummary(config) {
     headless: config.browser.headless,
     allowManualIntervention: config.auth.allowManualIntervention,
     autoLoginOnExpire: config.auth.autoLoginOnExpire,
+    hasSessionData: Boolean(config.auth.sessionDataBase64),
     resumePath: config.paths.resume,
     browserProfileDir: config.paths.browserProfileDir,
     timezone: config.scheduler.timezone,

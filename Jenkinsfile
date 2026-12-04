@@ -1,9 +1,12 @@
 pipeline {
     agent any
 
-    triggers {
-        cron('TZ=Asia/Kolkata\n0 7,12,18 * * *')
-    }
+    // Automatic scheduling has been migrated to GitHub Actions
+    // (.github/workflows/naukri-resume-update.yml) so updates run even when the MacBook is shut down.
+    // Jenkinsfile is retained for optional manual builds only.
+    // triggers {
+    //     cron('TZ=Asia/Kolkata\n0 7,12,18 * * *')
+    // }
 
     options {
         disableConcurrentBuilds()

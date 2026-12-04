@@ -7,6 +7,7 @@
     "upload:resume": "node NaukriResumeScript.js run",
     "start": "npm run upload:resume",
     "auth:setup": "node NaukriResumeScript.js auth-setup",
+    "session:export": "node NaukriResumeScript.js session-export",
     "status": "node NaukriResumeScript.js status",
     "health": "node NaukriResumeScript.js health",
     "validate:env": "node NaukriResumeScript.js validate-env",
@@ -23,11 +24,6 @@
   "license": "ISC",
   "dependencies": {
     "dotenv": "^16.4.7",
-    "puppeteer": "24.4.0"
-  },
-  "overrides": {
-    "ip-address": "^10.7.4",
-    "js-yaml": "^4.3.2",
-    "ws": "^8.22.3"
+    "puppeteer": "^26.0.0"
   }
 }

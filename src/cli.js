@@ -5,6 +5,7 @@ const { loadConfig, validateConfig, getSafeConfigSummary } = require("./config")
 const { validateResumeFile } = require("./validator");
 const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
+const { exportSessionFromProfile } = require("./session");
 const { runAutomation } = require("./runner");
 
 function printUsage() {
@@ -15,12 +16,13 @@ Usage:
   node NaukriResumeScript.js [command]
 
 Commands:
-  run           Run resume upload automation once (default)
-  auth-setup    Launch visible browser for initial manual login / OTP verification
-  validate-env  Validate environment configuration and resume PDF
-  status        Show session profile status, schedule, and recent execution history
-  health        Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
-  help          Show this help message
+  run             Run resume upload automation once (default)
+  auth-setup      Launch visible browser for initial manual login / OTP verification
+  session-export  Export local authenticated Naukri cookies as base64 for GitHub Secret
+  validate-env    Validate environment configuration and resume PDF
+  status          Show session profile status, schedule, and recent execution history
+  health          Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
+  help            Show this help message
 `);
 }
 
@@ -122,12 +124,41 @@ async function handleAuthSetup(config) {
   return summary.result === RUN_RESULT.SUCCESS ? 0 : 1;
 }
 
+function resolveRunTrigger(env = process.env) {
+  if (env.GITHUB_ACTIONS === "true") {
+    return env.GITHUB_EVENT_NAME === "schedule"
+      ? "scheduled_github_actions"
+      : "manual_github_actions";
+  }
+  if (env.JENKINS_URL) {
+    return "scheduled_jenkins";
+  }
+  return "manual";
+}
+
 async function handleRun(config) {
-  const trigger = process.env.JENKINS_URL ? "scheduled_jenkins" : "manual";
+  const trigger = resolveRunTrigger(process.env);
   const summary = await runAutomation(config, {
     trigger,
   });
   return summary.result === RUN_RESULT.SUCCESS ? 0 : 1;
+}
+
+async function handleSessionExport(config) {
+  try {
+    const exported = await exportSessionFromProfile(config, null);
+    console.error(
+      `Exported ${exported.cookieCount} Naukri cookies (refreshToken=${exported.hasRefreshToken}, expires=${exported.refreshExpiresAt || "unknown"}).`,
+    );
+    console.error(
+      "Store the base64 output below in GitHub Actions secret NAUKRI_SESSION_DATA_B64 (never commit it):",
+    );
+    console.log(exported.base64);
+    return 0;
+  } catch (err) {
+    console.error(`Session export failed: ${err.message}`);
+    return 1;
+  }
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -151,6 +182,8 @@ async function main(argv = process.argv.slice(2)) {
       return handleRun(config);
     case "auth-setup":
       return handleAuthSetup(config);
+    case "session-export":
+      return handleSessionExport(config);
     case "validate-env":
       return handleValidateEnv(config);
     case "status":
@@ -166,4 +199,5 @@ async function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   main,
+  resolveRunTrigger,
 };

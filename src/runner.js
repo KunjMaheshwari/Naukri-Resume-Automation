@@ -51,7 +51,7 @@ async function runAutomation(config, options = {}) {
       executionId,
       logsDir: config.paths.logsDir,
       level: config.logging.level,
-      secrets: [config.credentials.password],
+      secrets: [config.credentials.password, config.auth?.sessionDataBase64],
       silentConsole: Boolean(options.silentConsole),
     });
 

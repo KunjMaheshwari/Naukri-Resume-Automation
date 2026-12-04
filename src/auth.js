@@ -2,6 +2,7 @@
 
 const { AUTH_STATUS, URLS, SELECTORS } = require("./constants");
 const { delay, findFirstSelector, waitForAnySelector } = require("./browser");
+const { hydrateSessionFromEnv, getNaukriCookiesFromPage } = require("./session");
 
 const PATTERNS = {
   networkFailure: [
@@ -297,9 +298,9 @@ async function checkExistingSession(page, config, logger) {
   }
 
   // Log safe non-secret cookie presence metadata for diagnostics
-  if (typeof page.cookies === "function") {
-    try {
-      const cookies = await page.cookies("https://www.naukri.com");
+  try {
+    const cookies = await getNaukriCookiesFromPage(page);
+    if (cookies.length > 0) {
       const names = new Set(cookies.map((c) => c.name));
       logger?.debug("Naukri session cookie metadata", {
         totalCookies: cookies.length,
@@ -308,9 +309,9 @@ async function checkExistingSession(page, config, logger) {
         hasAccessToken: names.has("nauk_at"),
         hasSessionId: names.has("nauk_sid"),
       });
-    } catch {
-      // Ignore if mocked page does not support cookies()
     }
+  } catch {
+    // Ignore if mocked page does not support cookies()
   }
 
   logger?.info("Session check completed", {
@@ -469,7 +470,12 @@ async function ensureAuthenticated(page, config, logger, options = {}) {
   const { manualOnly = false, headless = config.browser.headless } = options;
   const canPauseForUser = !headless && config.auth.allowManualIntervention;
 
-  // Step 1: Check persistent session first to avoid unnecessary logins
+  // Step 0: Hydrate session cookies from encrypted CI secret if provided
+  if (!manualOnly && config.auth.sessionDataBase64) {
+    await hydrateSessionFromEnv(page, config, logger);
+  }
+
+  // Step 1: Check persistent / hydrated session first to avoid unnecessary logins
   const sessionState = await checkExistingSession(page, config, logger);
   if (sessionState.status === AUTH_STATUS.AUTHENTICATED) {
     return {
