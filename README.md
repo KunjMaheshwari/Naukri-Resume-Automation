@@ -10,9 +10,10 @@ The application is structured into focused, testable modules:
 
 ```text
 .
+├── Jenkinsfile                  # Declarative Jenkins pipeline (primary 3x daily IST scheduler)
 ├── NaukriResumeScript.js        # CLI entry point (backward-compatible)
 ├── src/
-│   ├── cli.js                   # Commands: run, auth-setup, scheduler, validate-env, status
+│   ├── cli.js                   # Commands: run, auth-setup, validate-env, status, health
 │   ├── config.js                # .env loading, defaults, and startup validation
 │   ├── constants.js             # Auth statuses, error categories, URLs, robust selectors
 │   ├── logger.js                # Structured JSONL + console logging with secret redaction
@@ -22,8 +23,7 @@ The application is structured into focused, testable modules:
 │   ├── browser.js               # Persistent Chromium launcher, dialog handling, screenshots
 │   ├── auth.js                  # Session reuse, auth state classifier, manual OTP/CAPTCHA pause
 │   ├── uploader.js              # Profile navigation, resume upload, and strict DOM/HTTP verification
-│   ├── runner.js                # Single-run orchestrator (validation, lock, browser, history)
-│   └── scheduler.js             # 3x daily Asia/Kolkata cron scheduler with smart retry policy
+│   └── runner.js                # Single-run orchestrator (validation, lock, browser, history)
 ├── test/                        # Automated unit and integration tests (node:test)
 ├── utils/
 │   └── Kunj_Maheshwari.pdf      # Default resume PDF
@@ -158,41 +158,53 @@ npm run status
 
 ---
 
-## Three-Times-Daily Scheduling Setup
+## Jenkins Integration (Primary 3x Daily IST Scheduler)
 
-Start the built-in scheduler (defaults to `07:00`, `12:00`, and `18:00` in `Asia/Kolkata`):
+Jenkins is the primary scheduler and execution manager for unattended 3x daily resume updates (`07:00`, `12:00`, and `18:00` `Asia/Kolkata`). Both `node-cron` and GitHub Actions scheduled triggers have been removed so there are never conflicting schedulers.
 
-```bash
-npm run scheduler
-```
+### Prerequisites
 
-Customize execution times in `.env`:
+- **Jenkins LTS** installed and running locally under the **same macOS user account** that owns `browser-profile/` (e.g. `brew services start jenkins-lts` running as your user via `~/Library/LaunchAgents/homebrew.mxcl.jenkins-lts.plist`).
+- Required Jenkins plugins: **Pipeline (`workflow-aggregator` / `pipeline-model-definition`)**, **Git**, **Timestamper**, **Build Timeout**.
+- Node.js 18+ and npm available in `/opt/homebrew/bin` or `/usr/local/bin` (the `Jenkinsfile` explicitly prepends both to `PATH`).
+- Initial persistent session created once via `npm run auth:setup`.
 
-```env
-SCHEDULE_TIMEZONE=Asia/Kolkata
-SCHEDULE_TIMES=08:00,13:30,19:00
-```
+### Jenkins Job Configuration
 
-Scheduler guarantees:
-- **Overlap prevention:** Both in-memory guard and atomic file lock (`data/automation.lock`) prevent simultaneous runs.
-- **Smart retries:** Retries recoverable failures (network/navigation/transient upload errors) up to `MAX_RETRIES`.
-- **No auth retry loops:** Immediately stops retrying if `EMAIL_VERIFICATION_REQUIRED`, `CAPTCHA_REQUIRED`, `INVALID_CREDENTIALS`, `ACCOUNT_RESTRICTED`, or `SESSION_EXPIRED` occurs.
-- **Execution history:** Every run is logged to `data/execution-history.jsonl` with execution ID, timestamps, auth status, upload verification status, duration, and error details.
+1. Open Jenkins (`http://localhost:8080`) and click **New Item**.
+2. Enter name: `Naukri-Resume-Automation`, select **Pipeline**, and click **OK**.
+3. Under **Pipeline**:
+   - **Definition:** `Pipeline script from SCM`
+   - **SCM:** `Git`
+   - **Repository URL:** `https://github.com/KunjMaheshwari/Naukri-Resume-Automation.git`
+   - **Branch Specifier:** `*/main`
+   - **Script Path:** `Jenkinsfile`
+4. Click **Save**, then click **Build Now** to verify the first manual build end-to-end.
 
-For keeping the scheduler running across terminal sessions and reboots on macOS, a ready-to-use `launchd` user LaunchAgent template is provided at `deploy/com.kunj.naukri-resume-automation.plist.example` (not installed or activated by default):
+### How the Jenkins Pipeline Protects Your Session
 
-```bash
-# Review paths in deploy/com.kunj.naukri-resume-automation.plist.example first, then:
-cp deploy/com.kunj.naukri-resume-automation.plist.example \
-   ~/Library/LaunchAgents/com.kunj.naukri-resume-automation.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.kunj.naukri-resume-automation.plist
+- **Stable External Profile Path:** `Jenkinsfile` points `BROWSER_PROFILE_DIR`, `DATA_DIR`, `LOCK_FILE`, and `HISTORY_FILE` to your stable local directory outside the Jenkins workspace (`/Users/kunjmaheshwari/Desktop/Naukri-Resume-Automation/browser-profile` and `.../data`), so Jenkins workspace cleanups never wipe cookies or history.
+- **No Overlapping Builds:** `disableConcurrentBuilds()` in Jenkins + atomic `data/automation.lock` in Node.js prevent concurrent Chromium runs against the same profile.
+- **Per-Build Artifacts:** Each build writes logs and screenshots to `${WORKSPACE}/logs` and `${WORKSPACE}/screenshots` and archives them in Jenkins build history (never archiving `browser-profile/`).
+- **Strict Build Status:** Jenkins marks a build `SUCCESS` **only** when `npm run upload:resume` exits `0` (verified HTTP `200`/`201` + profile DOM confirmation) and `npm run health` passes.
+- **Scheduled Triggers (`Asia/Kolkata`):**
+  ```groovy
+  triggers {
+      cron('''TZ=Asia/Kolkata
+  0 7 * * *
+  0 12 * * *
+  0 18 * * *''')
+  }
+  ```
 
-# Check service status or unload:
-launchctl print gui/$(id -u)/com.kunj.naukri-resume-automation
-launchctl bootout gui/$(id -u)/com.kunj.naukri-resume-automation
-```
+### Jenkins Troubleshooting & Authentication Recovery
 
-Using a per-user LaunchAgent (rather than a root LaunchDaemon) ensures Chromium runs under your macOS account with secure access to your local Keychain for `browser-profile/` cookie decryption, auto-starts at login/reboot, restarts on unexpected crashes, and prevents duplicate scheduler instances.
+- **Build fails with `NEEDS_MANUAL_AUTH` (`SESSION_EXPIRED`, `EMAIL_VERIFICATION_REQUIRED`, or `CAPTCHA_REQUIRED`):**
+  1. Inspect the archived failure screenshot under the failed Jenkins build's **Build Artifacts** (`screenshots/auth-failure/`).
+  2. Run `npm run auth:setup` in your local terminal and complete login / OTP in the visible browser window.
+  3. Trigger **Build Now** in Jenkins to confirm recovery.
+- **Build fails with `node: command not found`:** Confirm your Node.js binary path (`which node`) is included in `Jenkinsfile` `environment { PATH = ... }`.
+- **Build fails with permission / Keychain error:** Confirm Jenkins is running under your interactive macOS user (`brew services list` should show `jenkins-lts started <your-username>`).
 
 ---
 
@@ -258,7 +270,6 @@ The test suite covers:
 | `upload:resume` | `node NaukriResumeScript.js run` | Run resume update once |
 | `start` | `npm run upload:resume` | Alias for single run |
 | `auth:setup` | `node NaukriResumeScript.js auth-setup` | Interactive initial login & session persistence |
-| `scheduler` | `node NaukriResumeScript.js scheduler` | Start 3x daily `Asia/Kolkata` scheduler |
 | `status` | `node NaukriResumeScript.js status` | View session profile status & execution history |
 | `health` | `node NaukriResumeScript.js health` | Output JSON health & monitoring summary (exit 0/1) |
 | `validate:env` | `node NaukriResumeScript.js validate-env` | Validate environment config and resume PDF |

@@ -3,10 +3,8 @@ name: Naukri Resume Upload
 run-name: Naukri resume upload | ${{ github.event_name }} | ${{ github.ref_name }}
 
 on:
-  # Jenkins ran at 7:00 AM, 12:00 PM, and 6:00 PM IST.
-  # GitHub Actions cron is UTC, so these map to 01:30, 06:30, and 12:30 UTC.
-  schedule:
-    - cron: "30 1,6,12 * * *"
+  # Scheduled 3x daily execution (07:00, 12:00, 18:00 IST) is managed by local Jenkins
+  # to reuse the persistent authenticated browser profile and avoid duplicate triggers.
   workflow_dispatch:
 
 permissions:

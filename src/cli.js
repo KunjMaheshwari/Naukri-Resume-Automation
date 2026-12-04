@@ -6,7 +6,6 @@ const { validateResumeFile } = require("./validator");
 const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
 const { runAutomation } = require("./runner");
-const { AutomationScheduler } = require("./scheduler");
 
 function printUsage() {
   console.log(`
@@ -18,7 +17,6 @@ Usage:
 Commands:
   run           Run resume upload automation once (default)
   auth-setup    Launch visible browser for initial manual login / OTP verification
-  scheduler     Start the 3x daily scheduler (timezone: Asia/Kolkata)
   validate-env  Validate environment configuration and resume PDF
   status        Show session profile status, schedule, and recent execution history
   health        Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
@@ -125,32 +123,11 @@ async function handleAuthSetup(config) {
 }
 
 async function handleRun(config) {
+  const trigger = process.env.JENKINS_URL ? "scheduled_jenkins" : "manual";
   const summary = await runAutomation(config, {
-    trigger: "manual",
+    trigger,
   });
   return summary.result === RUN_RESULT.SUCCESS ? 0 : 1;
-}
-
-function handleScheduler(config) {
-  const configResult = validateConfig(config, { requireThreeSchedules: true });
-  if (!configResult.valid) {
-    console.error("Invalid configuration:", configResult.errors.join("; "));
-    return 1;
-  }
-
-  const scheduler = new AutomationScheduler(config);
-  scheduler.start();
-
-  const shutdown = (signal) => {
-    console.log(`\nReceived ${signal}. Stopping scheduler...`);
-    scheduler.stop();
-    process.exit(0);
-  };
-
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-
-  return null; // Keep process alive
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -174,8 +151,6 @@ async function main(argv = process.argv.slice(2)) {
       return handleRun(config);
     case "auth-setup":
       return handleAuthSetup(config);
-    case "scheduler":
-      return handleScheduler(config);
     case "validate-env":
       return handleValidateEnv(config);
     case "status":
