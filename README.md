@@ -182,9 +182,9 @@ Manual execution is also supported via **Actions -> Naukri Resume Update -> Run 
    ```bash
    npm run auth:setup
    ```
-2. Export the authenticated Naukri cookies as a base64 payload and store them in GitHub Actions encrypted secret `NAUKRI_SESSION_DATA_B64` (never commit the output):
+2. Synchronize the authenticated Naukri cookies directly into the GitHub Actions encrypted secret `NAUKRI_SESSION_DATA_B64` (never pipe `npm run` into `gh secret set` because `npm run` prints a banner to stdout):
    ```bash
-   npm run session:export | gh secret set NAUKRI_SESSION_DATA_B64
+   node NaukriResumeScript.js session-sync
    ```
 3. Run a controlled manual workflow dispatch in GitHub Actions to verify cloud execution.
 
@@ -201,7 +201,7 @@ Manual execution is also supported via **Actions -> Naukri Resume Update -> Run 
 1. Run `npm run auth:setup` locally and complete login / OTP in the visible browser window.
 2. Refresh the GitHub Actions secret:
    ```bash
-   npm run session:export | gh secret set NAUKRI_SESSION_DATA_B64
+   node NaukriResumeScript.js session-sync
    ```
 3. Trigger a manual run via **Actions -> Naukri Resume Update -> Run workflow** to confirm recovery.
 

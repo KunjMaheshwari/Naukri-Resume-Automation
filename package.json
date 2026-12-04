@@ -8,6 +8,7 @@
     "start": "npm run upload:resume",
     "auth:setup": "node NaukriResumeScript.js auth-setup",
     "session:export": "node NaukriResumeScript.js session-export",
+    "session:sync": "node NaukriResumeScript.js session-sync",
     "status": "node NaukriResumeScript.js status",
     "health": "node NaukriResumeScript.js health",
     "validate:env": "node NaukriResumeScript.js validate-env",

@@ -1,11 +1,12 @@
 "use strict";
 
+const { spawnSync } = require("child_process");
 const { RUN_RESULT } = require("./constants");
 const { loadConfig, validateConfig, getSafeConfigSummary } = require("./config");
 const { validateResumeFile } = require("./validator");
 const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
-const { exportSessionFromProfile } = require("./session");
+const { exportSessionFromProfile, parseSessionPayload } = require("./session");
 const { runAutomation } = require("./runner");
 
 function printUsage() {
@@ -18,7 +19,8 @@ Usage:
 Commands:
   run             Run resume upload automation once (default)
   auth-setup      Launch visible browser for initial manual login / OTP verification
-  session-export  Export local authenticated Naukri cookies as base64 for GitHub Secret
+  session-export  Write pure Base64 Naukri session JSON to stdout (diagnostics to stderr)
+  session-sync    Validate and upload local Naukri session directly to GitHub secret NAUKRI_SESSION_DATA_B64
   validate-env    Validate environment configuration and resume PDF
   status          Show session profile status, schedule, and recent execution history
   health          Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
@@ -147,16 +149,51 @@ async function handleRun(config) {
 async function handleSessionExport(config) {
   try {
     const exported = await exportSessionFromProfile(config, null);
-    console.error(
-      `Exported ${exported.cookieCount} Naukri cookies (refreshToken=${exported.hasRefreshToken}, expires=${exported.refreshExpiresAt || "unknown"}).`,
+    process.stderr.write(
+      `Exported ${exported.cookieCount} Naukri cookies (refreshToken=${exported.hasRefreshToken}, sessionId=${exported.hasSessionId}, expires=${exported.refreshExpiresAt || "unknown"}).\n`,
     );
-    console.error(
-      "Store the base64 output below in GitHub Actions secret NAUKRI_SESSION_DATA_B64 (never commit it):",
-    );
-    console.log(exported.base64);
+    // Write ONLY pure single-line Base64 to stdout (no banners, no trailing noise)
+    process.stdout.write(exported.base64);
     return 0;
   } catch (err) {
-    console.error(`Session export failed: ${err.message}`);
+    process.stderr.write(`Session export failed: ${err.message}\n`);
+    return 1;
+  }
+}
+
+async function handleSessionSync(config) {
+  try {
+    const exported = await exportSessionFromProfile(config, null);
+    const check = parseSessionPayload(exported.base64);
+    if (!check.valid) {
+      process.stderr.write(`Local session payload validation failed: ${check.error}\n`);
+      return 1;
+    }
+
+    process.stderr.write(
+      `Validated ${check.cookies.length} active Naukri cookies (refreshToken=${check.hasRefreshToken}, sessionId=${check.hasSessionId}, expires=${exported.refreshExpiresAt || "unknown"}).\n`,
+    );
+    process.stderr.write("Uploading encrypted payload to GitHub Actions secret NAUKRI_SESSION_DATA_B64...\n");
+
+    const ghResult = spawnSync("gh", ["secret", "set", "NAUKRI_SESSION_DATA_B64"], {
+      input: exported.base64,
+      encoding: "utf8",
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+
+    if (ghResult.error) {
+      process.stderr.write(`Failed to execute gh CLI: ${ghResult.error.message}\n`);
+      return 1;
+    }
+    if (ghResult.status !== 0) {
+      process.stderr.write(`gh secret set exited with status ${ghResult.status}\n`);
+      return ghResult.status || 1;
+    }
+
+    process.stderr.write("Successfully synchronized validated session to NAUKRI_SESSION_DATA_B64.\n");
+    return 0;
+  } catch (err) {
+    process.stderr.write(`Session sync failed: ${err.message}\n`);
     return 1;
   }
 }
@@ -184,6 +221,8 @@ async function main(argv = process.argv.slice(2)) {
       return handleAuthSetup(config);
     case "session-export":
       return handleSessionExport(config);
+    case "session-sync":
+      return handleSessionSync(config);
     case "validate-env":
       return handleValidateEnv(config);
     case "status":

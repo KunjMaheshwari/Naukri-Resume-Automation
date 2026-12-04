@@ -6,8 +6,10 @@ const fs = require("fs");
 const path = require("path");
 const { loadConfig } = require("../src/config");
 const { AUTH_STATUS } = require("../src/constants");
+const { Logger } = require("../src/logger");
 const { resolveRunTrigger } = require("../src/cli");
 const {
+  STRICT_BASE64_REGEX,
   isNaukriDomain,
   serializeSessionPayload,
   parseSessionPayload,
@@ -47,13 +49,74 @@ describe("Encrypted session hydration & GitHub Actions configuration", () => {
     assert.equal(isNaukriDomain("notnaukri.com"), false);
   });
 
-  it("rejects empty or malformed NAUKRI_SESSION_DATA_B64 safely", () => {
+  it("rejects empty, banner-contaminated, non-JSON, expired, and non-auth session payloads", () => {
+    const validB64 = serializeSessionPayload([
+      {
+        name: "nauk_rt",
+        value: "valid_token",
+        domain: ".naukri.com",
+        path: "/",
+        expires: Math.floor(Date.now() / 1000) + 3600,
+      },
+    ]);
+    assert.match(validB64, STRICT_BASE64_REGEX);
+
+    // Reject empty & malformed Base64
     assert.equal(parseSessionPayload("").valid, false);
     assert.equal(parseSessionPayload("not-valid-base64!!!").valid, false);
-    assert.equal(
-      parseSessionPayload(Buffer.from(JSON.stringify({ cookies: [] })).toString("base64")).valid,
-      false,
-    );
+
+    // Reject npm run banner contamination
+    const contaminated = `\n> naukari_resume-automation@2.0.0 session:export\n> node NaukriResumeScript.js session-export\n\n${validB64}`;
+    const contamRes = parseSessionPayload(contaminated);
+    assert.equal(contamRes.valid, false);
+    assert.match(contamRes.error, /strict Base64/);
+
+    // Reject valid Base64 containing invalid JSON
+    const badJsonB64 = Buffer.from("{not-json", "utf8").toString("base64");
+    assert.equal(parseSessionPayload(badJsonB64).valid, false);
+
+    // Reject empty cookies array
+    const emptyCookiesB64 = Buffer.from(JSON.stringify({ version: 1, cookies: [] })).toString("base64");
+    assert.equal(parseSessionPayload(emptyCookiesB64).valid, false);
+
+    // Reject expired nauk_rt cookie
+    const expiredPayload = Buffer.from(
+      JSON.stringify({
+        version: 1,
+        cookies: [
+          {
+            name: "nauk_rt",
+            value: "expired_token",
+            domain: ".naukri.com",
+            path: "/",
+            expires: Math.floor(Date.now() / 1000) - 60,
+          },
+        ],
+      }),
+    ).toString("base64");
+    const expRes = parseSessionPayload(expiredPayload);
+    assert.equal(expRes.valid, false);
+    assert.match(expRes.error, /expired/);
+
+    // Reject Naukri cookies that lack nauk_rt / nauk_sid
+    const nonAuthB64 = serializeSessionPayload([
+      { name: "J", value: "1", domain: ".naukri.com", path: "/" },
+    ]);
+    const nonAuthRes = parseSessionPayload(nonAuthB64);
+    assert.equal(nonAuthRes.valid, false);
+    assert.match(nonAuthRes.error, /nauk_rt/);
+  });
+
+  it("redacts NAUKRI_SESSION_DATA_B64 from structured logs", () => {
+    const fakeSecret = Buffer.from(JSON.stringify({ version: 1, cookies: [] })).toString("base64");
+    const logger = new Logger({
+      executionId: "exec_secret_check",
+      secrets: [fakeSecret],
+      silentConsole: true,
+    });
+    const entry = logger.info(`Loaded secret ${fakeSecret}`, { raw: fakeSecret });
+    assert.equal(entry.message.includes(fakeSecret), false);
+    assert.equal(entry.meta.raw.includes(fakeSecret), false);
   });
 
   it("hydrates session cookies from NAUKRI_SESSION_DATA_B64 and verifies auth state on CI", async () => {
@@ -164,8 +227,10 @@ describe("Encrypted session hydration & GitHub Actions configuration", () => {
     assert.match(yaml, /concurrency:\s*\n\s*group:\s*naukri-resume-update\s*\n\s*cancel-in-progress:\s*false/);
     // Never uploads browser-profile as artifact or cache
     assert.equal(yaml.includes("browser-profile"), false);
-    // Uses encrypted secret for session hydration
+    // Uses encrypted secret for session hydration and omits unused username/password secrets
     assert.match(yaml, /NAUKRI_SESSION_DATA_B64:\s*\$\{\{\s*secrets\.NAUKRI_SESSION_DATA_B64\s*\}\}/);
+    assert.equal(yaml.includes("NAUKRI_USERNAME"), false);
+    assert.equal(yaml.includes("NAUKRI_PASSWORD"), false);
 
     // Ensure old superseded workflow was removed
     const oldWorkflowPath = path.join(PROJECT_ROOT, ".github", "workflows", "naukri-resume-upload.yml");

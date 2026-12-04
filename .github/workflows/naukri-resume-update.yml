@@ -35,8 +35,6 @@ jobs:
       TZ: "Asia/Kolkata"
       PUPPETEER_CACHE_DIR: ${{ github.workspace }}/.cache/puppeteer
       NAUKRI_SESSION_DATA_B64: ${{ secrets.NAUKRI_SESSION_DATA_B64 }}
-      NAUKRI_USERNAME: ${{ secrets.NAUKRI_USERNAME }}
-      NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -62,10 +60,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${NAUKRI_SESSION_DATA_B64:-}" ]]; then
-            echo "::warning title=Session secret missing::NAUKRI_SESSION_DATA_B64 is not configured. Export your authenticated local session with 'npm run session:export' and save it as a GitHub Actions secret."
-          else
-            echo "Encrypted NAUKRI_SESSION_DATA_B64 secret is present."
+            echo "::error title=Missing session secret::NAUKRI_SESSION_DATA_B64 is not configured. Run 'node NaukriResumeScript.js session-sync' locally after 'npm run auth:setup'."
+            exit 1
           fi
+          echo "Encrypted NAUKRI_SESSION_DATA_B64 secret is present."
 
       - name: Cache Puppeteer Chromium binary
         uses: actions/cache@v4
