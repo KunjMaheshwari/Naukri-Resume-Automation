@@ -149,6 +149,11 @@ async function exportSessionFromProfile(config, logger) {
   try {
     browser = await launchPersistentBrowser(config, logger, { headless: true });
     const page = await getOrCreatePage(browser, config, logger);
+    // Navigate so Chromium's Network Service loads the on-disk cookie store
+    await page.goto("https://www.naukri.com/mnjuser/profile", {
+      waitUntil: "domcontentloaded",
+      timeout: config.timeouts.navigationMs,
+    });
     const cookies = await getNaukriCookiesFromPage(page);
     const names = new Set(cookies.map((c) => c.name));
 
