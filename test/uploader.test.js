@@ -163,4 +163,41 @@ describe("Profile navigation and resume upload workflow", () => {
       (err) => err.category === ERROR_CATEGORY.UPLOAD && /HTTP 500/.test(err.message),
     );
   });
+
+  it("ignores unrelated POST /profile 204 telemetry responses and does not falsely verify", async () => {
+    const page = createMockProfilePage({
+      showSuccessMessage: false,
+      emitUploadStatus: null,
+      afterResumeName: "Kunj_Maheshwari.pdf",
+      afterUpdatedOn: "Uploaded on Dec 05, 2026",
+    });
+
+    const origDollar = page.$;
+    page.$ = async (sel) => {
+      const handle = await origDollar(sel);
+      if (!handle) return null;
+      return {
+        ...handle,
+        uploadFile: async (fp) => {
+          await handle.uploadFile(fp);
+          // Emit a misleading POST /profile telemetry 204 response
+          page.emit("response", {
+            url: () => "https://www.naukri.com/mnjuser/profile/analytics",
+            status: () => 204,
+            request: () => ({ method: () => "POST" }),
+          });
+        },
+      };
+    };
+
+    await assert.rejects(
+      () =>
+        uploadResume(page, baseConfig, null, {
+          path: "/tmp/Kunj_Maheshwari.pdf",
+          fileName: "Kunj_Maheshwari.pdf",
+          sizeBytes: 12000,
+        }),
+      (err) => err.category === ERROR_CATEGORY.UPLOAD,
+    );
+  });
 });

@@ -119,10 +119,6 @@ function loadConfig(options = {}) {
         sourceEnv.HISTORY_FILE,
         path.join("data", "execution-history.jsonl"),
       ),
-      notificationStateFile: resolveProjectPath(
-        sourceEnv.NOTIFICATION_STATE_FILE,
-        path.join("data", "notification-state.json"),
-      ),
     },
     browser: {
       headless,
@@ -167,24 +163,6 @@ function loadConfig(options = {}) {
     },
     logging: {
       level: (sourceEnv.LOG_LEVEL || "info").trim().toLowerCase(),
-    },
-    notifications: {
-      enabled: parseBoolean(
-        sourceEnv.NOTIFICATIONS_ENABLED,
-        Boolean((sourceEnv.TELEGRAM_BOT_TOKEN || "").trim() && (sourceEnv.TELEGRAM_CHAT_ID || "").trim()),
-      ),
-      telegramBotToken: (sourceEnv.TELEGRAM_BOT_TOKEN || "").trim(),
-      telegramChatId: (sourceEnv.TELEGRAM_CHAT_ID || "").trim(),
-      timeoutMs: parsePositiveInt(
-        sourceEnv.NOTIFICATION_TIMEOUT_MS,
-        10000,
-        "NOTIFICATION_TIMEOUT_MS",
-      ),
-      authCooldownMin: parsePositiveInt(
-        sourceEnv.NOTIFICATION_AUTH_COOLDOWN_MIN,
-        360,
-        "NOTIFICATION_AUTH_COOLDOWN_MIN",
-      ),
     },
   };
 
@@ -232,14 +210,6 @@ function validateConfig(config, options = {}) {
     errors.push(`Invalid LOG_LEVEL "${config.logging.level}". Must be one of: debug, info, warn, error.`);
   }
 
-  if (config.notifications.enabled) {
-    if (!config.notifications.telegramBotToken || !config.notifications.telegramChatId) {
-      warnings.push(
-        "NOTIFICATIONS_ENABLED is true, but TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is missing; Telegram notifications will be skipped.",
-      );
-    }
-  }
-
   return {
     valid: errors.length === 0,
     errors,
@@ -261,10 +231,6 @@ function getSafeConfigSummary(config) {
     scheduleTimes: config.scheduler.times.map((t) => t.raw),
     maxRetries: config.scheduler.maxRetries,
     retryDelaySec: config.scheduler.retryDelaySec,
-    notificationsEnabled: config.notifications.enabled,
-    hasTelegramConfig: Boolean(
-      config.notifications.telegramBotToken && config.notifications.telegramChatId,
-    ),
   };
 }
 

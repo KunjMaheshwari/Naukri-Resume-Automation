@@ -152,11 +152,9 @@ function isUploadResponse(response) {
     const url = response.url().toLowerCase();
     const method = response.request().method().toUpperCase();
     if (method !== "POST" && method !== "PUT") return false;
-    return (
-      url.includes("attachcv") ||
-      url.includes("resume") ||
-      url.includes("file") ||
-      url.includes("upload")
+    // Match actual resume/CV upload endpoints without matching generic "/profile" URLs
+    return /attachcv|uploadcv|resume[-_]?upload|\/resumes?(\/|$|\?)|\/files?(\/|$|\?)|fileupload/i.test(
+      url,
     );
   } catch {
     return false;
@@ -190,8 +188,8 @@ async function waitForUploadVerification(page, options) {
       };
     }
 
-    // Strong signal 2: Upload HTTP 2xx response + profile DOM reflects the resume
-    if (uploadResp && uploadResp.status >= 200 && uploadResp.status < 300) {
+    // Strong signal 2: Upload HTTP 200/201 response + profile DOM reflects the resume
+    if (uploadResp && (uploadResp.status === 200 || uploadResp.status === 201)) {
       const nameMatches =
         current.resumeName &&
         (current.resumeName.toLowerCase().includes(expectedBase) ||

@@ -18,7 +18,6 @@ const {
 } = require("./browser");
 const { ensureAuthenticated } = require("./auth");
 const { uploadResume, AutomationError } = require("./uploader");
-const { NotificationService } = require("./notifier");
 
 function mapAuthStatusToErrorCategory(authStatus) {
   if (
@@ -39,7 +38,6 @@ async function runAutomation(config, options = {}) {
     manualAuthOnly = false,
     skipUpload = false,
     headlessOverride = undefined,
-    notify = true,
     deps = {},
   } = options;
 
@@ -53,25 +51,12 @@ async function runAutomation(config, options = {}) {
       executionId,
       logsDir: config.paths.logsDir,
       level: config.logging.level,
-      secrets: [config.credentials.password, config.notifications?.telegramBotToken],
+      secrets: [config.credentials.password],
       silentConsole: Boolean(options.silentConsole),
     });
 
   const lock = deps.lock || new ExecutionLock(config.paths.lockFile);
   const history = deps.history || new ExecutionHistory(config.paths.historyFile);
-  const notifier = deps.notifier || new NotificationService(config, { logger });
-
-  const emitNotification = async (execSummary) => {
-    if (!notify || skipUpload) return;
-    try {
-      const healthStats = history.getMonitoringStats();
-      await notifier.notifyExecution(execSummary, healthStats);
-    } catch (err) {
-      logger.warn("Notification delivery failed (isolated from automation result)", {
-        error: err.message,
-      });
-    }
-  };
 
   const launchFn = deps.launchPersistentBrowser || launchPersistentBrowser;
   const getPageFn = deps.getOrCreatePage || getOrCreatePage;
@@ -115,7 +100,6 @@ async function runAutomation(config, options = {}) {
     summary.durationMs = Date.now() - startMs;
     logger.error("Configuration validation failed", { errors: configValidation.errors });
     history.record(summary);
-    await emitNotification(summary);
     return summary;
   }
 
@@ -130,7 +114,6 @@ async function runAutomation(config, options = {}) {
       summary.durationMs = Date.now() - startMs;
       logger.error("Resume file validation failed", { errors: resumeValidation.errors });
       history.record(summary);
-      await emitNotification(summary);
       return summary;
     }
     logger.info("Resume file validated", {
@@ -152,7 +135,6 @@ async function runAutomation(config, options = {}) {
       existingLock: lockResult.existingLock,
     });
     history.record(summary);
-    await emitNotification(summary);
     return summary;
   }
 
@@ -300,7 +282,6 @@ async function runAutomation(config, options = {}) {
     summary.finishedAt = new Date().toISOString();
     summary.durationMs = Date.now() - startMs;
     history.record(summary);
-    await emitNotification(summary);
 
     logger.info("Execution finalized", {
       result: summary.result,

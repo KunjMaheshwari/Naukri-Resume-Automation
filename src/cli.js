@@ -5,7 +5,6 @@ const { loadConfig, validateConfig, getSafeConfigSummary } = require("./config")
 const { validateResumeFile } = require("./validator");
 const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
-const { NotificationService } = require("./notifier");
 const { runAutomation } = require("./runner");
 const { AutomationScheduler } = require("./scheduler");
 
@@ -23,7 +22,6 @@ Commands:
   validate-env  Validate environment configuration and resume PDF
   status        Show session profile status, schedule, and recent execution history
   health        Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
-  notify-test   Send a test Telegram notification to verify bot configuration
   help          Show this help message
 `);
 }
@@ -109,24 +107,6 @@ function handleHealth(config) {
   return isHealthy ? 0 : 1;
 }
 
-async function handleNotifyTest(config) {
-  const notifier = new NotificationService(config);
-  if (!notifier.isConfigured()) {
-    console.error(
-      "Telegram notifications are not configured. Set NOTIFICATIONS_ENABLED=true, TELEGRAM_BOT_TOKEN, and TELEGRAM_CHAT_ID in .env.",
-    );
-    return 1;
-  }
-  const history = new ExecutionHistory(config.paths.historyFile);
-  const result = await notifier.sendTestNotification(history.getMonitoringStats());
-  if (result.sent) {
-    console.log("Test Telegram notification sent successfully.");
-    return 0;
-  }
-  console.error(`Failed to send test notification: ${result.error || result.reason}`);
-  return 1;
-}
-
 async function handleAuthSetup(config) {
   const interactiveConfig = {
     ...config,
@@ -202,8 +182,6 @@ async function main(argv = process.argv.slice(2)) {
       return handleStatus(config);
     case "health":
       return handleHealth(config);
-    case "notify-test":
-      return handleNotifyTest(config);
     default:
       console.error(`Unknown command: "${command}"`);
       printUsage();
