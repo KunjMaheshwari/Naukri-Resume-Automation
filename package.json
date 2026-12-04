@@ -1,20 +1,29 @@
 {
   "name": "naukari_resume-automation",
-  "version": "1.0.0",
-  "description": "Automates resume uploads on Naukri.com using Puppeteer.",
+  "version": "2.0.0",
+  "description": "Automates resume updates on Naukri.com using Puppeteer with persistent browser sessions, auth state detection, and 3x daily IST scheduling.",
   "main": "NaukriResumeScript.js",
   "scripts": {
-    "upload:resume": "node NaukriResumeScript.js",
+    "upload:resume": "node NaukriResumeScript.js run",
     "start": "npm run upload:resume",
-    "validate:env": "node -e \"if (!process.env.NAUKRI_USERNAME || !process.env.NAUKRI_PASSWORD) { throw new Error('Missing required environment variables'); } console.log('Required environment variables are present.');\""
+    "auth:setup": "node NaukriResumeScript.js auth-setup",
+    "scheduler": "node NaukriResumeScript.js scheduler",
+    "status": "node NaukriResumeScript.js status",
+    "validate:env": "node NaukriResumeScript.js validate-env",
+    "test": "node --test test/*.test.js"
   },
-  "keywords": [],
+  "keywords": [
+    "naukri",
+    "resume",
+    "automation",
+    "puppeteer",
+    "scheduler"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "dotenv": "^16.4.7",
-    "puppeteer": "^24.4.0",
-    "puppeteer-extra": "^3.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2"
+    "node-cron": "^3.0.3",
+    "puppeteer": "^24.4.0"
   }
 }

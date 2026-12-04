@@ -1,194 +1,259 @@
 # Naukri Resume Automation
 
-A production-ready Node.js automation script that signs in to Naukri and uploads your latest resume using Puppeteer.
+A reliable, production-hardened Node.js automation system that keeps your Naukri.com profile updated by re-uploading your latest PDF resume three times every day (`Asia/Kolkata` timezone) using a persistent authenticated browser profile.
 
-This project is designed for personal productivity workflows where you regularly refresh your profile with an updated resume.
+---
 
-## Features
+## Project Architecture
 
-- Automated login flow for Naukri jobseeker accounts
-- Resume upload from a local PDF file
-- Basic anti-bot hardening via browser launch flags and human-like typing delays
-- Debug screenshots captured at key checkpoints
-- Environment-variable-based credential handling
-- Scripted npm commands for run and validation
-
-## Tech Stack
-
-- Node.js
-- Puppeteer
-- dotenv
-
-## Project Structure
+The application is structured into focused, testable modules:
 
 ```text
 .
-├── NaukriResumeScript.js         # Main automation script
-├── package.json                  # Scripts and dependencies
-├── README.md                     # Project documentation
-├── debug/
-│   ├── files/
-│   ├── logs/
-│   └── screenshots/
-└── utils/
-   └── Kunj_Maheshwari.pdf       # Resume file uploaded by default
+├── NaukriResumeScript.js        # CLI entry point (backward-compatible)
+├── src/
+│   ├── cli.js                   # Commands: run, auth-setup, scheduler, validate-env, status
+│   ├── config.js                # .env loading, defaults, and startup validation
+│   ├── constants.js             # Auth statuses, error categories, URLs, robust selectors
+│   ├── logger.js                # Structured JSONL + console logging with secret redaction
+│   ├── lock.js                  # Atomic file lock with stale-PID cleanup (prevents overlaps)
+│   ├── history.js               # Persistent execution history (data/execution-history.jsonl)
+│   ├── validator.js             # Resume PDF validation (existence, .pdf, %PDF- header, size)
+│   ├── browser.js               # Persistent Chromium launcher, dialog handling, screenshots
+│   ├── auth.js                  # Session reuse, auth state classifier, manual OTP/CAPTCHA pause
+│   ├── uploader.js              # Profile navigation, resume upload, and strict DOM/HTTP verification
+│   ├── runner.js                # Single-run orchestrator (validation, lock, browser, history)
+│   └── scheduler.js             # 3x daily Asia/Kolkata cron scheduler with smart retry policy
+├── test/                        # Automated unit and integration tests (node:test)
+├── utils/
+│   └── Kunj_Maheshwari.pdf      # Default resume PDF
+├── .env.example                 # Safe environment variable template
+└── package.json                 # NPM scripts and dependencies
 ```
 
-Note: The current script stores screenshots under `debug/` (root of debug) using generated names like `homepage.png` and `after-login.png`.
+Runtime directories (automatically created and excluded from Git):
+
+- `browser-profile/` — Persistent Chromium user data directory storing your authenticated session
+- `logs/` — Structured JSONL logs per execution (`<executionId>.jsonl`) and aggregate log (`automation.jsonl`)
+- `screenshots/` — Categorized screenshots (`success/`, `auth-failure/`, `navigation-failure/`, `upload-failure/`, `unexpected/`)
+- `data/` — Execution lock (`automation.lock`) and execution history (`execution-history.jsonl`)
+
+---
 
 ## Prerequisites
 
-- macOS, Linux, or Windows
-- Node.js 18+ (recommended Node.js 20+)
-- npm 9+
-- A valid Naukri account
+- **OS:** macOS, Linux, or Windows
+- **Node.js:** 18+ (recommended Node.js 20+ or 24+)
+- **npm:** 9+
+- A valid personal Naukri.com jobseeker account
+- Your latest resume saved as a valid PDF file
+
+---
 
 ## Installation
 
-1. Clone this repository.
+1. Clone the repository:
+
+```bash
+git clone https://github.com/KunjMaheshwari/Naukri-Resume-Automation.git
+cd Naukri-Resume-Automation
+```
+
 2. Install dependencies:
 
 ```bash
 npm install
 ```
 
-## Environment Configuration
+3. Create your local environment file from the template:
 
-Create a `.env` file in the project root:
-
-```env
-NAUKRI_USERNAME=your_email_or_username
-NAUKRI_PASSWORD=your_password
-HEADLESS=false
+```bash
+cp .env.example .env
 ```
 
-### Environment Variables
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `NAUKRI_USERNAME` | Yes | None | Naukri login email/username |
-| `NAUKRI_PASSWORD` | Yes | None | Naukri account password |
-| `HEADLESS` | No | `false` | Runs browser in background when set to `true` |
-
-## Resume File Configuration
-
-By default, the script uploads:
-
-`utils/Kunj_Maheshwari.pdf`
-
-If you want to use a different file:
-
-1. Replace the file in `utils/`, or
-2. Update `CONFIG.paths.resume` in `NaukriResumeScript.js`.
-
-## Usage
-
-Validate required variables:
+4. Validate your configuration and resume PDF:
 
 ```bash
 npm run validate:env
 ```
 
-Run automation:
+---
+
+## Environment Configuration
+
+Edit `.env` in the project root (never commit `.env` to Git):
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `NAUKRI_USERNAME` | Optional* | *(empty)* | Naukri email/username (used only if persistent session expires) |
+| `NAUKRI_PASSWORD` | Optional* | *(empty)* | Naukri password (used only if persistent session expires) |
+| `RESUME_PATH` | No | `utils/Kunj_Maheshwari.pdf` | Path to your PDF resume |
+| `HEADLESS` | No | `true` | `true` for background runs, `false` for visible browser |
+| `BROWSER_PROFILE_DIR` | No | `browser-profile` | Local persistent Chromium profile directory |
+| `CHROME_EXECUTABLE_PATH` | No | *(bundled)* | Optional custom Chrome/Chromium binary path |
+| `ALLOW_MANUAL_INTERVENTION` | No | `true` (when non-headless) | Pause and allow manual OTP/CAPTCHA verification |
+| `MANUAL_VERIFICATION_TIMEOUT_SEC` | No | `300` | Seconds to wait for manual verification before timing out |
+| `SCHEDULE_TIMEZONE` | No | `Asia/Kolkata` | IANA timezone for scheduled runs |
+| `SCHEDULE_TIMES` | No | `07:00,12:00,18:00` | Comma-separated 24-hour `HH:MM` daily execution times |
+| `MAX_RETRIES` | No | `2` | Retries for recoverable errors (network/navigation/transient) |
+| `RETRY_DELAY_SEC` | No | `60` | Seconds to wait between retries |
+| `NAVIGATION_TIMEOUT_MS` | No | `60000` | Page navigation timeout in milliseconds |
+| `SELECTOR_TIMEOUT_MS` | No | `20000` | Element wait timeout in milliseconds |
+| `UPLOAD_VERIFY_TIMEOUT_MS` | No | `30000` | Upload completion verification timeout in milliseconds |
+| `LOG_LEVEL` | No | `info` | Logging verbosity (`debug`, `info`, `warn`, `error`) |
+
+*\*Credentials are optional if you authenticate via `npm run auth:setup` and rely on the persistent browser session.*
+
+---
+
+## Initial Authentication Setup
+
+Because Naukri frequently triggers email OTP or CAPTCHA challenges on fresh logins, you should establish a persistent authenticated browser profile once:
+
+```bash
+npm run auth:setup
+```
+
+What happens:
+1. A visible Chromium window opens using the dedicated `browser-profile/` directory.
+2. Complete your Naukri login manually (including any email OTP or CAPTCHA verification if prompted).
+3. The script automatically detects once your authenticated Naukri session is active, saves a verification screenshot, and exits cleanly.
+4. Your authenticated session is now persisted locally in `browser-profile/`.
+
+---
+
+## Session Persistence Mechanism
+
+- Chromium is launched with `userDataDir` pointing to `BROWSER_PROFILE_DIR` (`browser-profile/` by default).
+- On every subsequent run, the automation navigates directly to `https://www.naukri.com/mnjuser/profile` **first** to check if the session is still valid.
+- If the session is active (`AUTHENTICATED`), it proceeds straight to resume upload **without attempting a login**—dramatically reducing email OTP and CAPTCHA challenges.
+- If the session has expired (`SESSION_EXPIRED`), it detects this accurately. In interactive mode (`HEADLESS=false`), it pauses for manual OTP/CAPTCHA verification if prompted. In headless/scheduled mode, it stops cleanly with `NEEDS_MANUAL_AUTH` and **never attempts to bypass** security checks or retry continuously.
+
+---
+
+## Manual Execution
+
+Run a single resume update anytime:
 
 ```bash
 npm run upload:resume
-```
-
-Alternative:
-
-```bash
+# or
 npm start
 ```
 
-## What the Script Does
+Run visibly for debugging or interactive OTP handling:
 
-1. Launches Chromium with configured options.
-2. Opens Naukri homepage.
-3. Opens login modal and submits credentials.
-4. Verifies successful login.
-5. Navigates to profile page.
-6. Opens upload control and uploads resume PDF.
-7. Captures screenshots and exits with success/failure status.
+```bash
+HEADLESS=false npm run upload:resume
+```
 
-## Output and Debugging
+Check current session status, schedule configuration, and recent execution history:
 
-The script logs progress to console and captures screenshots such as:
+```bash
+npm run status
+```
 
-- `debug/homepage.png`
-- `debug/after-login.png`
-- `debug/profile-page.png`
-- `debug/resume-uploaded.png`
-- `debug/automation-error.png` (on failures)
+---
 
-Use these files to troubleshoot flow breaks due to UI updates or login interruptions.
+## Three-Times-Daily Scheduling Setup
 
-## Exit Codes
+Start the built-in scheduler (defaults to `07:00`, `12:00`, and `18:00` in `Asia/Kolkata`):
 
-- `0`: Resume upload flow completed
-- `1`: Script failed (login issue, selector mismatch, missing resume, etc.)
+```bash
+npm run scheduler
+```
 
-## Common Issues and Fixes
+Customize execution times in `.env`:
 
-### Missing Environment Variables
+```env
+SCHEDULE_TIMEZONE=Asia/Kolkata
+SCHEDULE_TIMES=08:00,13:30,19:00
+```
 
-Error:
+Scheduler guarantees:
+- **Overlap prevention:** Both in-memory guard and atomic file lock (`data/automation.lock`) prevent simultaneous runs.
+- **Smart retries:** Retries recoverable failures (network/navigation/transient upload errors) up to `MAX_RETRIES`.
+- **No auth retry loops:** Immediately stops retrying if `EMAIL_VERIFICATION_REQUIRED`, `CAPTCHA_REQUIRED`, `INVALID_CREDENTIALS`, `ACCOUNT_RESTRICTED`, or `SESSION_EXPIRED` occurs.
+- **Execution history:** Every run is logged to `data/execution-history.jsonl` with execution ID, timestamps, auth status, upload verification status, duration, and error details.
 
-`Missing NAUKRI_USERNAME or NAUKRI_PASSWORD in .env`
+For keeping the scheduler running across terminal sessions on macOS/Linux, you can run it under `pm2`, `launchd`, or `systemd`:
 
-Fix:
+```bash
+# Example with pm2
+pm2 start "npm run scheduler" --name naukri-resume-scheduler
+pm2 save
+```
 
-- Ensure `.env` exists in project root.
-- Ensure both variables are defined correctly.
+---
 
-### Resume File Not Found
+## Common Authentication Errors
 
-Error:
+The authentication state classifier distinguishes every state explicitly:
 
-`Resume file not found: ...`
+| Auth Status | Meaning | Recommended Action |
+|---|---|---|
+| `AUTHENTICATED` | Active session verified on Naukri | Proceeds to resume upload |
+| `SESSION_EXPIRED` | Redirected to login or logged-out homepage | Run `npm run auth:setup` to refresh persistent session |
+| `EMAIL_VERIFICATION_REQUIRED` | Naukri requested email OTP / verification code | Run `npm run auth:setup` and enter the OTP manually in the browser |
+| `CAPTCHA_REQUIRED` | Naukri presented a CAPTCHA / human verification check | Run `npm run auth:setup` and solve the check manually |
+| `INVALID_CREDENTIALS` | Naukri rejected email/username or password | Update `NAUKRI_USERNAME` and `NAUKRI_PASSWORD` in `.env` |
+| `ACCOUNT_RESTRICTED` | Account temporarily locked/blocked | Wait for cooldown and verify account access directly on Naukri |
+| `NETWORK_FAILURE` | DNS, offline, timeout, or 5xx error | Automatically retried by scheduler; check internet connectivity |
 
-Fix:
+---
 
-- Confirm the file exists at the configured path.
-- Confirm filename and extension match exactly.
+## Troubleshooting
 
-### Login Verification Failed
+- **Resume upload fails verification:** Inspect the latest screenshot in `screenshots/upload-failure/` and logs in `logs/`. The automation intentionally fails instead of reporting a false positive if neither the Naukri confirmation message nor HTTP 2xx + DOM update is observed.
+- **Execution skipped with `SKIPPED_LOCKED`:** Another run is active. If a previous process crashed unexpectedly, stale locks (dead PID or older than 30 minutes) are cleared automatically on the next run.
+- **Browser fails to launch:** Run `npm install` or set `CHROME_EXECUTABLE_PATH` in `.env` to your local Chrome binary (e.g., `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS).
+- **GitHub Actions CI note:** GitHub Actions runners are ephemeral and headless; if Naukri requires email OTP on cloud IP addresses, run the local persistent scheduler (`npm run scheduler`) on your own machine instead.
 
-Potential reasons:
+---
 
-- Invalid credentials
-- Naukri UI changed
-- Additional challenge step shown (captcha/OTP)
+## Security Considerations
 
-Fix:
+- **Never commit `.env`** or credentials to Git.
+- **Never commit `browser-profile/`**, cookies, or session artifacts (all excluded via `.gitignore`).
+- **Log redaction:** Passwords, OTPs, cookies, and auth tokens are automatically redacted from console output and JSONL log files.
+- **Personal data:** Resume files and screenshots may contain personal details; `logs/`, `screenshots/`, and `data/` are excluded from Git.
+- **Historical Git note:** Earlier commits prior to the refactor contained hardcoded credentials in deleted Python scripts. If those credentials are still in use, rotate your Naukri password immediately.
 
-- Run with `HEADLESS=false` for visible browser debugging.
-- Check the latest screenshot artifacts in `debug/`.
+---
 
-## Security and Compliance Notes
+## Testing
 
-- Never commit `.env` or credentials to source control.
-- Use this script only for your own account and lawful automation.
-- Websites can change markup, anti-bot behavior, and policy without notice; update selectors accordingly.
+Run the full automated test suite (uses Node's built-in `node:test` runner):
 
-## Maintenance Guidance
+```bash
+npm test
+```
 
-If the flow breaks after a site update, review and update these selector entries in `NaukriResumeScript.js`:
+The test suite covers:
+- Configuration loading, timezone, and schedule validation
+- Resume PDF validation (existence, extension, empty file, `%PDF-` magic header, size limit)
+- Authentication state detection for all 8 states and session reuse
+- Persistent browser initialization and cookie persistence across Chromium restarts
+- Profile navigation and resume upload verification (DOM success, HTTP 2xx + DOM reflection, strict failure on unverified upload)
+- Structured logging and secret redaction
+- File lock acquisition, overlap blocking, and stale-lock recovery
+- Scheduler 3x daily IST cron registration, smart retry policy, and overlap prevention
 
-- `CONFIG.selectors.loginButton`
-- `CONFIG.selectors.usernameInput`
-- `CONFIG.selectors.passwordInput`
-- `CONFIG.selectors.loginSubmitButton`
-- `CONFIG.selectors.updateResumeButton`
-- `CONFIG.selectors.fileInput`
+---
 
 ## NPM Scripts
 
 | Script | Command | Purpose |
 |---|---|---|
-| `upload:resume` | `node NaukriResumeScript.js` | Run full automation flow |
-| `start` | `npm run upload:resume` | Alias for automation run |
-| `validate:env` | Node inline validator | Validate required env vars |
+| `upload:resume` | `node NaukriResumeScript.js run` | Run resume update once |
+| `start` | `npm run upload:resume` | Alias for single run |
+| `auth:setup` | `node NaukriResumeScript.js auth-setup` | Interactive initial login & session persistence |
+| `scheduler` | `node NaukriResumeScript.js scheduler` | Start 3x daily `Asia/Kolkata` scheduler |
+| `status` | `node NaukriResumeScript.js status` | View session profile status & execution history |
+| `validate:env` | `node NaukriResumeScript.js validate-env` | Validate environment config and resume PDF |
+| `test` | `node --test test/*.test.js` | Run automated test suite |
+
+---
 
 ## License
 

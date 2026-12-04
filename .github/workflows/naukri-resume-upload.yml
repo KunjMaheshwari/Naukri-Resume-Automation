@@ -138,8 +138,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          mkdir -p debug/screenshots debug/logs debug/files
-          echo "Debug directories prepared."
+          mkdir -p logs screenshots data debug/logs
+          echo "Runtime directories prepared."
 
       # Run the production Puppeteer automation. Secrets are passed by env and never echoed.
       - name: Upload resume through Naukri automation
@@ -173,10 +173,9 @@ jobs:
         with:
           name: naukri-resume-upload-failure-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            debug/screenshots/**
+            logs/**
+            screenshots/**
+            data/execution-history.jsonl
             debug/logs/**
-            debug/files/**
-            *.png
-            *.log
           if-no-files-found: ignore
           retention-days: 14

@@ -2,6 +2,8 @@ webdriver/
 
 # Environment files
 .env
+.env.*
+!.env.example
 
 # JavaScript / Node.js
 node_modules/
@@ -9,31 +11,28 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-venv/
-.venv/
-ENV/
-*.egg-info/
-.eggs/
-.pytest_cache/
-.mypy_cache/
-.ipynb_checkpoints/
+# Persistent browser profiles & session state (NEVER commit)
+browser-profile/
+.browser-profile/
+profiles/
+cookies/
+*.cookies.json
+
+# Runtime data, locks, logs, and screenshots
+data/
+logs/
+screenshots/
+debug/
+.locks/
+*.lock
+*.log
+*.png
+error_*.png
 
 # Build and framework output
 build/
 dist/
 .cache/
-.next/
-.nuxt/
-
-# Runtime diagnostics
-debug/
-*.log
-*.png
-error_*.png
 
 # macOS
 .DS_Store
