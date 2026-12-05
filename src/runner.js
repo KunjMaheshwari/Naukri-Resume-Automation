@@ -1,5 +1,7 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const {
   AUTH_STATUS,
   RUN_RESULT,
@@ -51,7 +53,11 @@ async function runAutomation(config, options = {}) {
       executionId,
       logsDir: config.paths.logsDir,
       level: config.logging.level,
-      secrets: [config.credentials.password, config.auth?.sessionDataBase64],
+      secrets: [
+        config.credentials.password,
+        config.auth?.sessionDataBase64,
+        process.env.MAIL_APP_PASSWORD,
+      ],
       silentConsole: Boolean(options.silentConsole),
     });
 
@@ -75,6 +81,11 @@ async function runAutomation(config, options = {}) {
     browserStatus: "NOT_STARTED",
     navigationStatus: "NOT_STARTED",
     uploadStatus: skipUpload ? "SKIPPED" : "NOT_STARTED",
+    resumeFileName: null,
+    httpStatus: null,
+    domVerified: false,
+    verificationMethod: null,
+    updatedOn: null,
     result: RUN_RESULT.FAILED,
     errorCategory: null,
     errorMessage: null,
@@ -209,6 +220,15 @@ async function runAutomation(config, options = {}) {
 
     summary.navigationStatus = "OK";
     summary.uploadStatus = "VERIFIED";
+    summary.resumeFileName = resumeValidation.metadata.fileName;
+    summary.httpStatus = uploadResult.responseStatus ?? null;
+    summary.domVerified = Boolean(
+      uploadResult.verified &&
+        (uploadResult.method === "success_message" ||
+          uploadResult.method === "http_2xx_and_dom_reflection"),
+    );
+    summary.verificationMethod = uploadResult.method || null;
+    summary.updatedOn = uploadResult.updatedOn || null;
     summary.result = RUN_RESULT.SUCCESS;
 
     const successShot = await screenshotFn(
@@ -282,6 +302,18 @@ async function runAutomation(config, options = {}) {
     summary.finishedAt = new Date().toISOString();
     summary.durationMs = Date.now() - startMs;
     history.record(summary);
+    if (config.paths.lastExecutionFile) {
+      try {
+        fs.mkdirSync(path.dirname(config.paths.lastExecutionFile), { recursive: true });
+        fs.writeFileSync(
+          config.paths.lastExecutionFile,
+          JSON.stringify(summary, null, 2),
+          "utf8",
+        );
+      } catch {
+        // Non-fatal: do not alter automation exit status if writing last-execution snapshot fails
+      }
+    }
 
     logger.info("Execution finalized", {
       result: summary.result,

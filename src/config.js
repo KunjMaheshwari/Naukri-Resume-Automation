@@ -119,6 +119,14 @@ function loadConfig(options = {}) {
         sourceEnv.HISTORY_FILE,
         path.join("data", "execution-history.jsonl"),
       ),
+      lastExecutionFile: resolveProjectPath(
+        sourceEnv.LAST_EXECUTION_FILE,
+        path.join("data", "last-execution.json"),
+      ),
+      emailNotificationStateFile: resolveProjectPath(
+        sourceEnv.EMAIL_NOTIFICATION_STATE_FILE,
+        path.join("data", "email-notification-state.json"),
+      ),
     },
     browser: {
       headless,
@@ -236,6 +244,9 @@ function getSafeConfigSummary(config) {
     scheduleTimes: config.scheduler.times.map((t) => t.raw),
     maxRetries: config.scheduler.maxRetries,
     retryDelaySec: config.scheduler.retryDelaySec,
+    hasMailConfig: Boolean(
+      process.env.MAIL_USERNAME && process.env.MAIL_APP_PASSWORD && process.env.NOTIFICATION_EMAIL,
+    ),
   };
 }
 

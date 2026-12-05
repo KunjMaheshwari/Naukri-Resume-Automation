@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("fs");
 const { spawnSync } = require("child_process");
 const { RUN_RESULT } = require("./constants");
 const { loadConfig, validateConfig, getSafeConfigSummary } = require("./config");
@@ -7,6 +8,7 @@ const { validateResumeFile } = require("./validator");
 const { hasSavedSessionProfile, inspectBrowserProfile } = require("./browser");
 const { ExecutionHistory } = require("./history");
 const { exportSessionFromProfile, parseSessionPayload } = require("./session");
+const { sendResumeUpdateNotification } = require("./notifications/email");
 const { runAutomation } = require("./runner");
 
 function printUsage() {
@@ -21,6 +23,7 @@ Commands:
   auth-setup      Launch visible browser for initial manual login / OTP verification
   session-export  Write pure Base64 Naukri session JSON to stdout (diagnostics to stderr)
   session-sync    Validate and upload local Naukri session directly to GitHub secret NAUKRI_SESSION_DATA_B64
+  notify-email    Send Gmail success notification for the latest verified resume upload
   validate-env    Validate environment configuration and resume PDF
   status          Show session profile status, schedule, and recent execution history
   health          Output health & monitoring summary (exit 0 if healthy, 1 if attention needed)
@@ -161,6 +164,56 @@ async function handleSessionExport(config) {
   }
 }
 
+async function handleNotifyEmail(config) {
+  let lastExecution = null;
+  try {
+    if (fs.existsSync(config.paths.lastExecutionFile)) {
+      lastExecution = JSON.parse(fs.readFileSync(config.paths.lastExecutionFile, "utf8"));
+    } else {
+      const recent = new ExecutionHistory(config.paths.historyFile).getRecent(1);
+      lastExecution = recent.length > 0 ? recent[0] : null;
+    }
+  } catch (err) {
+    console.error(`Failed to read latest execution record: ${err.message}`);
+    return 1;
+  }
+
+  if (!lastExecution) {
+    console.log(
+      JSON.stringify({
+        sent: false,
+        skipped: true,
+        reason: "No execution record found; skipping email notification.",
+      }),
+    );
+    return 0;
+  }
+
+  const outcome = await sendResumeUpdateNotification(lastExecution, {
+    env: process.env,
+    stateFilePath: config.paths.emailNotificationStateFile,
+    timezone: config.scheduler.timezone,
+  });
+
+  console.log(
+    JSON.stringify(
+      {
+        sent: outcome.sent,
+        skipped: outcome.skipped,
+        executionId: outcome.executionId,
+        ...(outcome.messageId ? { messageId: outcome.messageId } : {}),
+        ...(outcome.reason ? { reason: outcome.reason } : {}),
+        ...(outcome.error ? { error: outcome.error } : {}),
+      },
+      null,
+      2,
+    ),
+  );
+
+  // Return non-zero only on actual SMTP delivery failure (not when safely skipped)
+  return outcome.error ? 1 : 0;
+}
+
 async function handleSessionSync(config) {
   try {
     const exported = await exportSessionFromProfile(config, null);
@@ -223,6 +276,8 @@ async function main(argv = process.argv.slice(2)) {
       return handleSessionExport(config);
     case "session-sync":
       return handleSessionSync(config);
+    case "notify-email":
+      return handleNotifyEmail(config);
     case "validate-env":
       return handleValidateEnv(config);
     case "status":

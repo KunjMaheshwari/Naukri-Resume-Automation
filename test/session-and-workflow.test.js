@@ -218,10 +218,10 @@ describe("Encrypted session hydration & GitHub Actions configuration", () => {
     assert.equal(fs.existsSync(workflowPath), true, "Expected naukri-resume-update.yml to exist");
 
     const yaml = fs.readFileSync(workflowPath, "utf8");
-    // Exact 3 daily UTC crons mapping to 07:00, 12:00, 18:00 IST
-    assert.match(yaml, /cron:\s*["']30 1 \* \* \*["']/);
+    // Exact 3 daily UTC crons mapping to 08:00, 12:00, 21:00 IST
+    assert.match(yaml, /cron:\s*["']30 2 \* \* \*["']/);
     assert.match(yaml, /cron:\s*["']30 6 \* \* \*["']/);
-    assert.match(yaml, /cron:\s*["']30 12 \* \* \*["']/);
+    assert.match(yaml, /cron:\s*["']30 15 \* \* \*["']/);
     assert.match(yaml, /workflow_dispatch:/);
     // Concurrency protection
     assert.match(yaml, /concurrency:\s*\n\s*group:\s*naukri-resume-update\s*\n\s*cancel-in-progress:\s*false/);
@@ -231,6 +231,11 @@ describe("Encrypted session hydration & GitHub Actions configuration", () => {
     assert.match(yaml, /NAUKRI_SESSION_DATA_B64:\s*\$\{\{\s*secrets\.NAUKRI_SESSION_DATA_B64\s*\}\}/);
     assert.equal(yaml.includes("NAUKRI_USERNAME"), false);
     assert.equal(yaml.includes("NAUKRI_PASSWORD"), false);
+    // Email notification step runs only after verified upload success and is isolated
+    assert.match(yaml, /if:\s*steps\.upload\.outcome == 'success'/);
+    assert.match(yaml, /MAIL_USERNAME:\s*\$\{\{\s*secrets\.MAIL_USERNAME\s*\}\}/);
+    assert.match(yaml, /MAIL_APP_PASSWORD:\s*\$\{\{\s*secrets\.MAIL_APP_PASSWORD\s*\}\}/);
+    assert.match(yaml, /NOTIFICATION_EMAIL:\s*\$\{\{\s*secrets\.NOTIFICATION_EMAIL\s*\}\}/);
 
     // Ensure old superseded workflow was removed
     const oldWorkflowPath = path.join(PROJECT_ROOT, ".github", "workflows", "naukri-resume-upload.yml");

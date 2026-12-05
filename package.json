@@ -9,6 +9,7 @@
     "auth:setup": "node NaukriResumeScript.js auth-setup",
     "session:export": "node NaukriResumeScript.js session-export",
     "session:sync": "node NaukriResumeScript.js session-sync",
+    "notify:email": "node NaukriResumeScript.js notify-email",
     "status": "node NaukriResumeScript.js status",
     "health": "node NaukriResumeScript.js health",
     "validate:env": "node NaukriResumeScript.js validate-env",
@@ -25,6 +26,7 @@
   "license": "ISC",
   "dependencies": {
     "dotenv": "^16.4.7",
+    "nodemailer": "^10.6.3",
     "puppeteer": "^26.0.0"
   }
 }
